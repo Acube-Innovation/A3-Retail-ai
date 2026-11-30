@@ -42,8 +42,10 @@ FY = "26-27"
 # PT/SL/26/2065-1, fifteen. Regular bills stay on the full year, as instructed.
 FY_SHORT = FY.split("-")[0]
 
-LONG = re.compile(r"^(PT|PD)/(SL|SR)/" + re.escape(FY) + r"/(\d+)$")
-SHORT = re.compile(r"^(PT|PD)/(SL|SR)/" + re.escape(FY_SHORT) + r"/(\d+)-(\d+)$")
+# US and UR are the used-mobile series (`utils.used`): the same shape and the
+# same sixteen-character ceiling, so their amendments are named the same way.
+LONG = re.compile(r"^(PT|PD)/(SL|SR|US|UR)/" + re.escape(FY) + r"/(\d+)$")
+SHORT = re.compile(r"^(PT|PD)/(SL|SR|US|UR)/" + re.escape(FY_SHORT) + r"/(\d+)-(\d+)$")
 
 PREFIX_BY_BRANCH = {
 	"PhoneXpert Sales PSLA": "PT",
@@ -99,6 +101,15 @@ def apply(doc, method=None):
 	"""
 	if doc.get("amended_from"):
 		# Named from the bill it amends, not from a series — see `autoname`.
+		return
+
+	# A used handset's bill numbers on a series of its own, whichever counter
+	# it is sold at — decided by what is on the bill, not by the branch.
+	from a3_retail.utils.used import series_for
+
+	used = series_for(doc)
+	if used and doc.meta.has_field("naming_series"):
+		doc.naming_series = used
 		return
 
 	prefix = _prefix(doc)

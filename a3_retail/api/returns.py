@@ -19,6 +19,7 @@ from frappe.utils import cint, flt, getdate, nowdate
 from a3_retail.api import date_window, require_permission, stamp_posting
 from a3_retail.api.pos import _profile, _sales_person, _sold_by, print_url, resolve_mode
 from a3_retail.api.staff import _me
+from a3_retail.overrides.transactions import MARGIN_ITEM
 
 WINDOW_DAYS = 400
 
@@ -100,6 +101,10 @@ def bill_lines(invoice: str) -> dict:
 
 	lines = []
 	for row in doc.items:
+		# The margin line of a used-handset bill is not goods and cannot come
+		# back by itself — it is reversed with the handset it was earned on.
+		if row.item_code == MARGIN_ITEM:
+			continue
 		already = flt(returned.get(row.item_code, 0))
 		lines.append({
 			"item_code": row.item_code,
@@ -107,7 +112,11 @@ def bill_lines(invoice: str) -> dict:
 			"qty": flt(row.qty),
 			"returned": already,
 			"can_return": max(flt(row.qty) - already, 0),
-			"rate": flt(row.rate),
+			# What the customer paid: a used handset's own line holds only
+			# what the shop paid for it.
+			"rate": (flt(row.a3_gross_rate) / (flt(row.qty) or 1)
+			         if row.get("a3_is_margin_scheme") and flt(row.get("a3_gross_rate"))
+			         else flt(row.rate)),
 			"serials": [s for s in (row.get("serial_no") or "").split("\n") if s.strip()],
 		})
 

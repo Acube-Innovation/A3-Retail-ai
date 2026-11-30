@@ -32,6 +32,9 @@ window.POS = (function () {
 		// Whether the price list already carries GST — set from the branch's tax
 		// template so the running total matches the invoice that gets posted.
 		pricesIncludeTax: false,
+		// The GST the server worked out for a used-phone bill, and the exact
+		// bill it was worked out for.
+		usedTax: { key: "", gst: 0, asking: "" },
 		// Set once the cashier types their own tendered figure, so the bill stops
 		// overwriting it as the cart changes.
 		receivedTyped: false,
@@ -67,17 +70,71 @@ window.POS = (function () {
 
 	// ------------------------------------------------------------ catalogue
 	let searchTimer;
+	let catalogueCall = 0;
+
 	async function loadCatalogue() {
+		// Typing fires one call per pause, and they can answer out of order: only
+		// the latest is allowed to paint, or the suggestions lag the keys.
+		const mine = ++catalogueCall;
 		try {
-			state.items = await A3.call("a3_retail.api.pos.catalogue", {
+			const items = await A3.call("a3_retail.api.pos.catalogue", {
 				query: $("q").value.trim(),
 				item_group: state.group,
 				only_in_stock: $("in-stock").checked ? 1 : 0,
 			});
+			if (mine !== catalogueCall) return;
+			state.items = items;
 			paintCatalogue();
+			paintSuggestions();
 		} catch (error) {
+			if (mine !== catalogueCall) return;
+			hideSuggestions();
 			$("grid").innerHTML = '<div class="pos-loading">Could not load the catalogue.</div>';
 		}
+	}
+
+	// -------------------------------------------------------- suggestions
+	/** The first few matches, hung under the search box as it is typed in. */
+	const SUGGEST_MAX = 8;
+	let suggestAt = -1;
+
+	function hideSuggestions() {
+		$("q-suggest").hidden = true;
+		suggestAt = -1;
+	}
+
+	function paintSuggestions() {
+		const box = $("q-suggest");
+		const query = $("q").value.trim();
+		if (query.length < 2 || document.activeElement !== $("q") || !state.items.length) {
+			return hideSuggestions();
+		}
+
+		suggestAt = -1;
+		box.innerHTML = state.items.slice(0, SUGGEST_MAX).map((item) => {
+			const stock = !item.is_stock_item ? ""
+				: (item.branch_qty > 0 ? item.branch_qty + " here" : "none here");
+			const meta = [item.brand, item.item_code, stock].filter(Boolean).join(" · ");
+			return `<li><button type="button" data-code="${esc(item.item_code)}">
+				<span><strong>${esc(displayName(item))}</strong><small>${esc(meta)}</small></span>
+				<span class="suggest-rate">${moneyShort(item.rate)}</span>
+			</button></li>`;
+		}).join("");
+		box.hidden = false;
+	}
+
+	function moveSuggestion(step) {
+		const buttons = [...$("q-suggest").querySelectorAll("button")];
+		if (!buttons.length) return;
+		suggestAt = (suggestAt + step + buttons.length) % buttons.length;
+		buttons.forEach((node, index) => node.classList.toggle("is-active", index === suggestAt));
+		buttons[suggestAt].scrollIntoView({ block: "nearest" });
+	}
+
+	function takeSuggestion(code) {
+		hideSuggestions();
+		pick(code);
+		$("q").select();
 	}
 
 	/** A photograph fills its tile; a drawing sits inside it. */
@@ -186,10 +243,100 @@ window.POS = (function () {
 		});
 	}
 
+	// ---------------------------------------------------------- used bills
+	/** A bill of used handsets: every line on it is one. */
+	const isUsedBill = () => state.cart.length > 0 && state.cart.every((line) => line.is_used);
+
+	/**
+	 * Would this item put a used phone and new stock on one bill?
+	 *
+	 * A used phone's GST is charged on its margin only, and that cannot be
+	 * worked out on a bill that also carries new stock. Said here, as the
+	 * item is tapped, rather than at checkout with a customer waiting.
+	 */
+	function mixesUsed(item) {
+		if (!state.cart.length) return false;
+		const billIsUsed = state.cart.some((line) => line.is_used);
+		if (Boolean(item.is_used) === billIsUsed) return false;
+		say(item.is_used
+			? "A used phone is billed on its own. Finish or hold this bill, then bill the used phone."
+			: "This is a used-phone bill. Finish or hold it, then bill the other items separately.",
+		"error");
+		return true;
+	}
+
+	/** Everything the tax on a used bill depends on, as one comparable string. */
+	function usedKey() {
+		return JSON.stringify([
+			state.cart.map((line) => [line.item_code, line.rate, line.qty, line.serials]),
+			// Only the box that was typed in: the other is filled in to match
+			// it, and must not read as the bill having changed.
+			state.discountBy,
+			$(state.discountBy === "pct" ? "discount-pct" : "discount-amt").value,
+		]);
+	}
+
+	let usedTimer;
+
+	/**
+	 * Ask what GST a used bill carries. The tax is on price less what the shop
+	 * paid, and what the shop paid is not sent to this screen — so the figure
+	 * comes from the server, worked out the way the invoice will work it out.
+	 */
+	function refreshUsedTax() {
+		if (!isUsedBill()) return;
+		const key = usedKey();
+		if (state.usedTax.key === key || state.usedTax.asking === key) return;
+		state.usedTax.asking = key;
+
+		clearTimeout(usedTimer);
+		usedTimer = setTimeout(async () => {
+			try {
+				const answer = await A3.call("a3_retail.api.pos.used_bill_tax", {
+					payload: {
+						items: state.cart.map((line) => ({
+							item_code: line.item_code, rate: line.rate,
+							qty: line.qty, serials: line.serials,
+						})),
+						discount_percent: state.discountBy === "pct"
+							? Number($("discount-pct").value) || 0 : 0,
+						discount_amount: state.discountBy === "amt"
+							? Number($("discount-amt").value) || 0 : 0,
+					},
+				});
+				// The bill moved on while this was being asked: a later call
+				// is already out for the bill as it now stands.
+				if (usedKey() !== key) return;
+				state.usedTax = { key, gst: Number(answer.gst) || 0, asking: "" };
+				paintTotals();
+			} catch (error) {
+				if (state.usedTax.asking === key) state.usedTax.asking = "";
+				say(error.message || "Could not work out the GST on this used phone.", "error");
+			}
+		}, 180);
+	}
+
+	/** The used-bill furniture: its GST label, and no insurer. */
+	function paintUsed() {
+		const used = isUsedBill();
+		$("gst-label").textContent = used ? "GST on margin" : "GST";
+		// A used phone is sold as it stands; no insurer's plan rides on it.
+		const row = $("insured-row");
+		if (used && !row.hidden) {
+			row.hidden = true;
+			row.dataset.usedHid = "1";
+			$("insured-by").value = "";
+		} else if (!used && row.dataset.usedHid) {
+			row.hidden = false;
+			delete row.dataset.usedHid;
+		}
+	}
+
 	function pick(code) {
 		const item = state.items.find((row) => row.item_code === code);
 		if (!item) return;
 		if (!item.sellable) return showElsewhere(item);
+		if (mixesUsed(item)) return;
 		if (item.has_serial) return askSerial(item);
 		addLine(item, null);
 	}
@@ -199,6 +346,7 @@ window.POS = (function () {
 		try {
 			const found = await A3.call("a3_retail.api.pos.scan", { code });
 			if (!found || !found.item) return say("Nothing found for " + code + ".", "error");
+			if (mixesUsed(found.item)) return;
 
 			if (found.kind === "serial") {
 				addLine(found.item, found.serial_no);
@@ -342,6 +490,7 @@ window.POS = (function () {
 				item_code: item.item_code, item_name: item.item_name, image: item.image,
 				rate: item.rate, min_price: item.min_price, gst_rate: item.gst_rate || 18,
 				qty: 1, has_serial: item.has_serial, is_device: item.is_device,
+				is_used: item.is_used ? 1 : 0,
 				serials: serial ? [serial] : [],
 			});
 		}
@@ -421,6 +570,17 @@ window.POS = (function () {
 		const rate = state.cart.length
 			? Math.max(...state.cart.map((line) => line.gst_rate || 18)) : 18;
 		const factor = 1 + rate / 100;
+
+		// A used phone is taxed on its margin, not its price. The discount
+		// comes straight off the price — the margin is measured after it —
+		// and the GST is the figure the server gave for this exact bill.
+		if (isUsedBill()) {
+			const discount = Math.min(discountAmount(subtotal), subtotal);
+			const price = subtotal - discount;
+			const gst = state.usedTax.key === usedKey() ? state.usedTax.gst : 0;
+			const grand = state.pricesIncludeTax ? price : price + gst;
+			return { subtotal, discount, taxable: grand - gst, rate, gst, grand };
+		}
 
 		// Where the price list is an all-in price, the GST is already inside the
 		// rate and has to be backed out; where it is not, it is added on top. Which
@@ -503,6 +663,8 @@ window.POS = (function () {
 	}
 
 	function paintTotals() {
+		paintUsed();
+		refreshUsedTax();
 		const sums = totals();
 		const count = state.cart.reduce((sum, line) => sum + line.qty, 0);
 
@@ -1169,9 +1331,15 @@ window.POS = (function () {
 		say("Scan or type to check a price — nothing is added until you tap the item.");
 	}
 
-	function showList(title, note, rows, onPick) {
+	function showList(title, note, rows, onPick, options) {
 		$("list-title").textContent = title;
 		$("list-note").textContent = note || "";
+		// Every list comes through here, so the search box is put away unless
+		// this one asked for it — and never left holding the last list's text.
+		const search = $("list-search");
+		search.value = "";
+		search.hidden = !(options && options.search);
+		$("list-empty").hidden = true;
 		$("list-body").innerHTML = rows.map((row, index) => `
 			<li>
 				<div><strong>${esc(row.title)}</strong><small>${esc(row.meta || "")}</small></div>
@@ -1185,6 +1353,19 @@ window.POS = (function () {
 			});
 		}
 		$("list-modal").hidden = false;
+		if (!search.hidden) search.focus();
+	}
+
+	/** Narrow the open list to the rows whose title carries what was typed. */
+	function filterList() {
+		const words = $("list-search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+		let shown = 0;
+		$("list-body").querySelectorAll("li").forEach((row) => {
+			const text = row.querySelector("strong").textContent.toLowerCase();
+			row.hidden = !words.every((word) => text.includes(word));
+			if (!row.hidden) shown += 1;
+		});
+		$("list-empty").hidden = shown > 0;
 	}
 
 	// ------------------------------------------------------------ checkout
@@ -1210,7 +1391,7 @@ window.POS = (function () {
 					posting_date: state.postingDate || null,
 					mode_of_payment: state.mode,
 					sold_by: state.soldBy || "",
-					insured_by: $("insured-by").value || "",
+					insured_by: isUsedBill() ? "" : ($("insured-by").value || ""),
 					financier: state.financier || "",
 					notes: $("notes").value.trim(),
 					// An empty box and a typed zero mean different things: the first
@@ -1281,6 +1462,11 @@ window.POS = (function () {
 		// rather than opening a PDF in a tab — the customer is standing at the
 		// counter waiting for paper, not for a second tab to be found.
 		const sheet = A3.printParts(result.print_url);
+		// A used phone has one slip, the customer copy. The thermal receipt
+		// prints the bill's working — what the shop paid — so it is not offered.
+		$("print-invoice").textContent = result.is_used
+			? "Print used device bill" : "Print invoice (A4)";
+		$("print-thermal").hidden = Boolean(result.is_used);
 		$("print-invoice").onclick = () => A3.printDoc(sheet);
 		$("print-thermal").onclick = () => A3.printDoc(
 			Object.assign({}, sheet, { format: "Retail Receipt (Thermal)" }));
@@ -1646,8 +1832,39 @@ window.POS = (function () {
 			searchTimer = setTimeout(loadCatalogue, 220);
 		});
 		$("q").addEventListener("keydown", (event) => {
-			// A scanner types fast and ends with Enter — treat that as a scan.
-			if (event.key === "Enter" && $("q").value.trim()) handleScan($("q").value.trim());
+			const open = !$("q-suggest").hidden;
+			if (open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+				event.preventDefault();
+				return moveSuggestion(event.key === "ArrowDown" ? 1 : -1);
+			}
+			if (open && event.key === "Escape") return hideSuggestions();
+			if (event.key !== "Enter" || !$("q").value.trim()) return;
+
+			// Enter on a suggestion the arrows landed on takes that item. With
+			// none chosen it stays what it was: a scanner types fast and ends
+			// with Enter — treat that as a scan.
+			const chosen = $("q-suggest").querySelector("button.is-active");
+			if (open && chosen) return takeSuggestion(chosen.dataset.code);
+			hideSuggestions();
+			handleScan($("q").value.trim());
+		});
+		$("q").addEventListener("focus", paintSuggestions);
+		// mousedown, not click: the box loses focus before a click lands, and
+		// the list would be gone from under the pointer.
+		$("q-suggest").addEventListener("mousedown", (event) => {
+			const button = event.target.closest("button[data-code]");
+			if (!button) return;
+			event.preventDefault();
+			takeSuggestion(button.dataset.code);
+		});
+		$("q").addEventListener("blur", hideSuggestions);
+
+		$("list-search").addEventListener("input", filterList);
+		$("list-search").addEventListener("keydown", (event) => {
+			// Enter takes the first row still showing.
+			if (event.key !== "Enter") return;
+			const first = $("list-body").querySelector("li:not([hidden]) button[data-i]");
+			if (first) first.click();
 		});
 		$("in-stock").addEventListener("change", loadCatalogue);
 
@@ -1830,7 +2047,7 @@ window.POS = (function () {
 			$("list-modal").hidden = true;
 			$("groups").querySelectorAll(".tab").forEach((t) => t.classList.remove("is-active"));
 			loadCatalogue();
-		});
+		}, { search: true });
 	}
 
 	return { start };
