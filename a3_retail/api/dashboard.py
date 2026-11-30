@@ -10,11 +10,13 @@ and the branch strip, the expensive part, is cached in Redis for 60 seconds.
 """
 
 import frappe
+from frappe import _
 from frappe.utils import (
 	add_days,
 	cint,
 	flt,
 	get_datetime,
+	getdate,
 	now_datetime,
 	nowdate,
 	time_diff_in_hours,
@@ -421,3 +423,90 @@ def counter_cross_check(branch: str | None = None) -> dict:
 		""",
 		as_dict=True,
 	)[0]
+
+
+# ---------------------------------------------------------------------------
+# Business overview — the owner's first screen
+# ---------------------------------------------------------------------------
+def may_see_business_overview() -> bool:
+	"""Head office only: these are the whole company's books, not one counter's."""
+	from a3_retail.utils.permissions import user_is_unrestricted
+
+	return user_is_unrestricted()
+
+
+@frappe.whitelist()
+def business_overview(period: str = "Daily") -> dict:
+	"""What the owner read first every morning in myBillBook, from ERPNext's books.
+
+	Three figures — what customers owe, what suppliers are owed, and the money
+	in the drawer and the banks — then the last five things that happened and
+	the week's sales. Each figure is the total of a report on the Reports page,
+	worked out by that report, so the tile and the list behind it cannot
+	disagree.
+	"""
+	from a3_retail.api.staff import _me
+	from a3_retail.utils import book_reports
+
+	_me()
+	if not may_see_business_overview():
+		frappe.throw(_("This overview is for head office."), frappe.PermissionError)
+
+	today = nowdate()
+	day = frappe._dict(from_date=today, to_date=today)
+
+	owed = {card["label"]: card["value"]
+	        for card in book_reports.party_outstanding(frappe._dict(day))[4]}
+	cash = frappe.db.sql("""
+		select ifnull(sum(gl.debit - gl.credit), 0)
+		from `tabGL Entry` gl join `tabAccount` a on a.name = gl.account
+		where gl.is_cancelled = 0 and a.account_type in ('Bank', 'Cash')""")[0][0]
+
+	# The last five entries of the daybook, newest first. A week is looked
+	# back over so a quiet Sunday still shows Saturday's bills.
+	week = frappe._dict(from_date=add_days(today, -7), to_date=today)
+	book = [row for row in book_reports.daybook(frappe._dict(week))[1] if row.get("txn_no")]
+	latest = [{"date": str(row["posting_date"]), "type": row["txn_type"], "number": row["txn_no"],
+	           "party": row["party_name"] or "", "amount": flt(row["total"])}
+	          for row in reversed(book[-5:])]
+
+	return {
+		"to_collect": flt(owed.get(_("To Collect"))),
+		"to_pay": flt(owed.get(_("To Pay"))),
+		"cash_and_bank": flt(cash),
+		"latest": latest,
+		"sales": sales_series(period),
+		"as_of": str(now_datetime()),
+	}
+
+
+def sales_series(period: str = "Daily") -> dict:
+	"""Sales for the chart: the last seven days, or the last eight weeks."""
+	today = getdate(nowdate())
+	weekly = period == "Weekly"
+	if weekly:
+		# Whole weeks, Sunday to Saturday, ending with the one in progress.
+		this_sunday = add_days(today, -((today.weekday() + 1) % 7))
+		spans = [(add_days(this_sunday, -7 * back), add_days(this_sunday, -7 * back + 6))
+		         for back in range(7, -1, -1)]
+	else:
+		spans = [(add_days(today, -back), add_days(today, -back)) for back in range(6, -1, -1)]
+
+	rows = frappe.db.sql("""
+		select posting_date, sum(base_grand_total) as total, count(*) as bills
+		from `tabSales Invoice`
+		where docstatus = 1 and is_return = 0 and posting_date between %s and %s
+		group by posting_date""", (spans[0][0], spans[-1][1]), as_dict=True)
+	points = []
+	for start, end in spans:
+		inside = [row for row in rows if getdate(start) <= getdate(row.posting_date) <= getdate(end)]
+		points.append({"from": str(start), "to": str(end),
+		               "total": sum(flt(row.total) for row in inside),
+		               "bills": sum(cint(row.bills) for row in inside)})
+	return {
+		"period": "Weekly" if weekly else "Daily",
+		"from": str(spans[0][0]), "to": str(spans[-1][1]),
+		"points": points,
+		"total": sum(point["total"] for point in points),
+		"bills": sum(point["bills"] for point in points),
+	}

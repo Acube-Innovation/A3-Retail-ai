@@ -101,6 +101,67 @@ def a3_payment_qr(doc, scale: int = 3) -> str:
 
 
 # ------------------------------------------------------------------- lookups
+BANK_FIELDS = ("bank_holder_name", "bank_ifsc", "bank_account_no", "bank_name")
+
+
+def a3_amount(value, symbol: bool = False) -> str:
+	"""A figure the way the shop's bills have always printed one.
+
+	Whole rupees without the paise — "39,999", not "39,999.00" — and paise only
+	where there are some: "33,897.46". myBillBook printed them so, and a column
+	of ".00" is what makes a bill look like a different shop's.
+	"""
+	value = flt(value, 2)
+	text = "{:,.0f}".format(value) if abs(value - round(value)) < 0.005 else "{:,.2f}".format(value)
+	return ("\u20b9 " + text) if symbol else text
+
+
+def a3_party_address(doc, shipping: bool = False) -> str:
+	"""The customer's address as one plain run: the lines, the town, the PIN.
+
+	`address_display` is ERPNext's own rendering, made for a letter: it carries
+	the state code, the country and the GSTIN, and with its line breaks
+	stripped they run together — "State Code: 32PIN Code: 695502India". The
+	address record is read instead and only what a bill needs is kept.
+	"""
+	name = (doc.get("shipping_address_name") if shipping else None) or doc.get("customer_address")
+	if not name or not frappe.db.exists("Address", name):
+		return ""
+	address = frappe.db.get_value(
+		"Address", name, ["address_line1", "address_line2", "city", "county", "pincode"],
+		as_dict=True)
+	# Typed addresses end their lines in commas as often as not; joined as they
+	# stand they print "P O,, Thiruvananthapuram".
+	def clean(part):
+		return str(part or "").strip().strip(",").strip()
+
+	street = " ".join(clean(part) for part in (address.address_line1, address.address_line2)
+	                  if clean(part))
+	return ", ".join(clean(part) for part in (street, address.city, address.county,
+	                                           address.pincode) if clean(part))
+
+
+def a3_state_name(place_of_supply: str | None) -> str:
+	"""'32-Kerala' is how the return wants it; 'Kerala' is how a bill reads."""
+	return (place_of_supply or "").partition("-")[2].strip() or (place_of_supply or "")
+
+
+def a3_unit(uom: str | None) -> str:
+	"""'PCS', as the shop's bills say — ERPNext's own word for it is 'Nos'."""
+	uom = (uom or "").strip()
+	return "PCS" if uom.lower() in ("nos", "nos.", "unit", "pcs", "") else uom.upper()
+
+
+def a3_rupees_in_words(value) -> str:
+	"""'Thirty Four Thousand Nine Hundred Ninety Nine Rupees' — no commas, no
+	'and', no 'only': the wording on the bills the customers already hold."""
+	words = money_in_words(flt(value), "INR")
+	for drop in ("INR ", " only.", " only", ","):
+		words = words.replace(drop, "")
+	return " ".join(word for word in words.replace(" and ", " ").replace(" And ", " ").split()) \
+		+ " Rupees"
+
+
 def a3_branch_profile(branch: str) -> dict:
 	"""Address, GSTIN and contacts for the branch strip on a document.
 
@@ -115,7 +176,9 @@ def a3_branch_profile(branch: str) -> dict:
 		{"branch": branch},
 		["name", "branch", "trade_name", "service_tagline", "signature",
 		 "invoice_terms", "address", "contact_no", "branch_email", "gstin",
-		 "letter_head"],
+		 "letter_head"]
+		+ [field for field in BANK_FIELDS
+		   if frappe.db.has_column("Branch Profile", field)],
 		as_dict=True,
 	)
 	if not profile:
@@ -136,6 +199,8 @@ def a3_branch_profile(branch: str) -> dict:
 		"email": profile.branch_email,
 		"gstin": profile.gstin,
 		"letter_head": profile.letter_head,
+		# The account a customer paying by transfer is sent to.
+		"bank": {field: profile.get(field) or "" for field in BANK_FIELDS},
 		"address_line1": "",
 		"address_line2": "",
 		"city": "",

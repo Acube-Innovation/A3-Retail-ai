@@ -223,6 +223,53 @@ a:hover { text-decoration: underline; }
 .tile.is-good .value { color: var(--success); }
 .tile.is-bad .value { color: var(--danger-dark); }
 
+/* Business overview — head office's first screen, in myBillBook's order:
+   three figures, the latest transactions, the week's sales. */
+.biz { margin-bottom: 18px; }
+.biz-head { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+	margin-bottom: 10px; }
+.biz-head h2 { margin: 0; font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+.biz-eye { border: 1px solid var(--line); background: var(--card); border-radius: 999px; cursor: pointer;
+	padding: 3px 10px; font: inherit; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.biz-eye:hover { color: var(--ink); border-color: var(--line-strong); }
+.biz-stamp { font-size: 12px; color: var(--muted); }
+.biz-stamp b { color: var(--ink); font-weight: 600; }
+.biz-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.biz-card { display: block; padding: 16px 18px; border-radius: var(--radius); border: 1px solid var(--line);
+	text-decoration: none; color: var(--ink); background: var(--card); }
+.biz-card span { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.biz-card b { font-size: clamp(20px, 1.9vw, 26px); font-weight: 800; letter-spacing: -.02em; }
+.biz-card.is-in { background: linear-gradient(100deg, #ecfbf1, var(--card) 70%); border-color: #cdebd8; }
+.biz-card.is-in span { color: #1c7f4c; }
+.biz-card.is-out { background: linear-gradient(100deg, #fdeeee, var(--card) 70%); border-color: #f3d3d3; }
+.biz-card.is-out span { color: #c0392b; }
+.biz-card.is-bank { background: linear-gradient(100deg, #eef4fb, var(--card) 70%); }
+.biz-card.is-bank span { color: var(--muted); }
+.biz-card:hover { box-shadow: var(--shadow-pop); }
+.biz-grid { display: grid; grid-template-columns: 1.15fr .85fr; gap: 16px; }
+.biz-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.biz-table th { text-align: left; padding: 9px 12px; font-size: 11px; font-weight: 700; letter-spacing: .04em;
+	text-transform: uppercase; color: var(--muted); background: #f6f8fa; border-bottom: 1px solid var(--line); }
+.biz-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.biz-table .num { text-align: right; white-space: nowrap; }
+.biz-table .empty { text-align: center; color: var(--muted); }
+.biz-all { display: block; text-align: center; padding: 11px 0 2px; font-size: 13px; font-weight: 600;
+	color: var(--sky-dark); text-decoration: none; }
+.biz-all:hover { text-decoration: underline; }
+.biz-sales .panel-head select { padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px;
+	font: inherit; font-size: 12.5px; background: var(--card); }
+.biz-sales .panel-head h2 span { font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.biz-chart { display: flex; align-items: flex-end; gap: 10px; height: 170px; padding: 6px 4px 0;
+	border-bottom: 1px solid var(--line); }
+.biz-bar { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end;
+	align-items: center; gap: 6px; min-width: 0; }
+.biz-bar i { display: block; width: 70%; max-width: 46px; border-radius: 6px 6px 0 0;
+	background: linear-gradient(180deg, #34c471, #a8e6c1); }
+.biz-bar span { font-size: 10.5px; color: var(--muted); white-space: nowrap; padding-bottom: 4px; }
+.biz-sums { display: flex; justify-content: space-between; gap: 16px; padding-top: 12px; }
+.biz-sums span { display: block; font-size: 11.5px; color: var(--muted); }
+.biz-sums b { font-size: 18px; font-weight: 800; }
+@media (max-width: 900px) { .biz-cards, .biz-grid { grid-template-columns: 1fr; } }
 .panels { display: grid; grid-template-columns: 1.15fr .85fr; gap: 16px; }
 .panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
 	box-shadow: var(--shadow-card); overflow: hidden; }
@@ -1544,14 +1591,77 @@ input.is-locked { background: rgba(42, 51, 66, .04); color: var(--muted);
    Reports (/branch/reports) — the catalogue and one report, on one page
    ========================================================================== */
 .rep { display: flex; flex-direction: column; gap: 16px; padding: 14px 20px 40px; }
-.rep-cats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.rep-cat { text-align: left; font-family: inherit; cursor: pointer; }
-.rep-cat:hover { border-color: var(--line-strong); }
-.rep-cat.is-active { border-color: var(--brand); background: #fffaf4; }
-.rep-cat .ctile-value { font-size: 18px; }
-.rep-cat-note { margin-top: 6px; font-size: 10.5px; color: var(--faint); line-height: 1.45; }
+/* --- Reports: three pages in one document ------------------------------
+   The front page is the categories and nothing else; a category and a
+   report each open on a page of their own. Each page has its own ground so
+   it is plain at a glance which one is showing. */
+body[data-rep-page="home"] .main { background:
+	radial-gradient(1100px 420px at 12% -8%, #e8f1ff 0%, transparent 62%),
+	radial-gradient(900px 380px at 96% 4%, #fff1df 0%, transparent 60%), #f5f7fb; }
+body[data-rep-page="category"] .main { background: linear-gradient(180deg, #eef3fa 0, #f7f9fc 260px); }
+
+.rep-cats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.rep-cat { position: relative; display: block; width: 100%; text-align: left; font-family: inherit;
+	cursor: pointer; padding: 16px 18px 15px; border: 1px solid var(--line); border-radius: 14px;
+	background: var(--card); overflow: hidden; color: var(--ink);
+	box-shadow: 0 1px 2px rgba(16, 27, 46, .04);
+	transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease; }
+/* A wash of the category's own colour from the corner, and a bar of it down
+   the left edge. */
+.rep-cat::before { content: ""; position: absolute; inset: 0; opacity: .9; pointer-events: none;
+	background: radial-gradient(260px 120px at 100% 0, var(--tone-soft), transparent 70%); }
+.rep-cat::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
+	background: var(--tone); }
+.rep-cat > span { position: relative; }
+.rep-cat:hover { transform: translateY(-2px); border-color: var(--tone);
+	box-shadow: 0 10px 24px rgba(16, 27, 46, .10); }
+.rep-cat:focus-visible { outline: 2px solid var(--tone); outline-offset: 2px; }
+/* One line: the icon and the name on the left, the count on the right —
+   and a rule under it. */
+.rep-cat-top { display: flex; align-items: center; gap: 10px; padding-bottom: 12px;
+	margin-bottom: 11px; border-bottom: 1px solid var(--line); }
+.rep-cat-name { flex: 1; min-width: 0; font-size: 15.5px; font-weight: 800; letter-spacing: -.01em;
+	white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rep-cat-count { flex: none; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.rep-cat-count b { font-size: 17px; font-weight: 800; color: var(--tone-ink, var(--ink)); margin-right: 3px; }
+.rep-cat-note { display: block; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.tone-sky { --tone: #2f80ed; --tone-soft: #e3efff; --tone-ink: #1f5fbf; }
+.tone-good { --tone: #27ae60; --tone-soft: #e2f6ea; --tone-ink: #1c7f4c; }
+.tone-warn { --tone: #f08a24; --tone-soft: #ffeeda; --tone-ink: #b8620f; }
+.tone-bad { --tone: #e05263; --tone-soft: #fde6e9; --tone-ink: #b83246; }
+
+/* The head of a category's own page: its colour, its name, and the way back. */
+.rep-banner { position: relative; border-radius: 14px; padding: 14px 18px 16px; overflow: hidden;
+	color: #fff; background: linear-gradient(110deg, var(--tone-ink), var(--tone));
+	box-shadow: 0 8px 22px rgba(16, 27, 46, .12); }
+.rep-banner::after { content: ""; position: absolute; right: -60px; top: -80px; width: 260px;
+	height: 260px; border-radius: 50%; background: rgba(255, 255, 255, .13); pointer-events: none; }
+.rep-banner-back { position: relative; z-index: 1; border: 1px solid rgba(255, 255, 255, .55);
+	background: rgba(255, 255, 255, .14); color: #fff; border-radius: 999px; cursor: pointer;
+	padding: 5px 12px; font: inherit; font-size: 12.5px; font-weight: 600; }
+.rep-banner-back:hover { background: rgba(255, 255, 255, .26); }
+.rep-banner-main { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px;
+	margin-top: 12px; }
+.rep-banner-main > div { flex: 1; min-width: 0; }
+.rep-banner-main h2 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -.02em; }
+.rep-banner-main p { margin: 2px 0 0; font-size: 12.5px; opacity: .92; }
+.rep-banner .ctile-ico { width: 40px; height: 40px; border-radius: 12px; background: #fff; flex: none; }
+.rep-banner .rep-cat-count { color: rgba(255, 255, 255, .9); }
+.rep-banner .rep-cat-count b { color: #fff; font-size: 24px; }
+
+/* A report's top bar carries Back, Print, Refresh and Export; with the
+   Dashboard link as well it ran off the right edge and took Sign out with it.
+   Dashboard is the first thing in the sidebar. */
+body[data-rep-page="report"] .topbar-right a[href="/retail/dashboard"] { display: none; }
+body[data-rep-page="report"] .topbar-right .who { display: none; }
+body[data-rep-page="report"] .topbar-title { min-width: 0; }
+body[data-rep-page="report"] .topbar-title h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* "View Report": the one thing on a card that is pressed. */
+.btn-view { background: #2563eb; border: 1px solid #2563eb; color: #fff; font-weight: 600; }
+.btn-view:hover { background: #1d4fd7; border-color: #1d4fd7; color: #fff; }
 .rep-filters { padding: 12px 14px; }
-.rep-filter-row { grid-template-columns: minmax(220px, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; }
+.rep-filter-row { grid-template-columns: minmax(220px, 2fr) minmax(0, 1fr) auto; align-items: end; }
 .rep-filter-actions { display: flex; gap: 8px; margin-top: 12px; }
 /* A filter that takes many values — brands — ticked from its own list. */
 .ms-list { max-height: 46vh; overflow-y: auto; border: 1px solid var(--line);
@@ -1563,6 +1673,12 @@ input.is-locked { background: rgba(42, 51, 66, .04); color: var(--muted);
 .ms-row input { width: 16px; height: 16px; margin: 0; accent-color: var(--brand); }
 
 .rep-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+/* A shelf heading — GST, Transaction, Item, Party — across the whole grid. */
+.rep-shelf { grid-column: 1 / -1; margin: 10px 0 -2px; font-size: 13px; font-weight: 700;
+	letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.rep-shelf:first-child { margin-top: 0; }
+.rep-shelf span { margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 11px;
+	background: #eef2f6; color: var(--muted); letter-spacing: 0; }
 .rep-card { position: relative; background: var(--card); border: 1px solid var(--line);
 	border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; }
 .rep-card:hover { border-color: var(--line-strong); box-shadow: var(--shadow-card); }
@@ -3085,3 +3201,48 @@ kbd { display: inline-block; min-width: 17px; padding: 1px 5px; margin: 0 1px;
    piece belongs to. */
 .w-count-scan { margin: 2px 0 10px; }
 .w-count-scan input { flex: 1 1 auto; }
+
+
+/* --- Reports on a phone --------------------------------------------------
+   One column throughout, buttons a thumb can find, and a table that scrolls
+   inside its own panel instead of pushing the page sideways. */
+@media (max-width: 1050px) {
+	.rep-cats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	/* Other pages fold their filters away behind a button at this width.
+	   These pages have no such button, so the search and a report's own
+	   filters stayed folded away for good — on a phone a report could be
+	   run but not narrowed. Here they are simply always shown. */
+	.rep .filter-row { display: grid; }
+	#rep-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+	.rep { padding: 12px; }
+	.rep-cats, .rep-list, .rep-shelfpage .rep-filter-row { grid-template-columns: 1fr; gap: 10px; }
+	.rep-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.rep-cat { padding: 14px 14px 13px; }
+	.rep-cat-name { font-size: 15px; }
+	.rep-banner { padding: 12px 14px 14px; }
+	.rep-banner-main h2 { font-size: 18px; }
+	.rep-banner .rep-cat-count b { font-size: 20px; }
+	.rep-card-foot .btn { margin-left: 0; width: 100%; padding: 10px; }
+	.rep-card-foot .rep-when { margin-left: auto; }
+	.rep-head { flex-direction: column; gap: 12px; }
+	.rep-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+	#rep-filters { grid-template-columns: 1fr 1fr; gap: 8px; }
+	.rep-filter-actions .btn { flex: 1; padding: 10px; }
+	.bill-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+	.rep-table { min-width: 560px; }
+	/* The top bar on the reports pages: the title on its own line, and only
+	   the buttons that matter on a phone under it. */
+	body[data-rep-page] .topbar { flex-wrap: wrap; gap: 8px; height: auto; padding: 10px 12px; }
+	body[data-rep-page] .topbar-title { flex: 1 1 100%; min-width: 0; }
+	body[data-rep-page] .topbar-title h1 { font-size: 18px; white-space: normal; }
+	body[data-rep-page] .topbar-right { flex: 1 1 100%; flex-wrap: wrap; gap: 6px; justify-content: flex-start; }
+	body[data-rep-page] .topbar-right .who, body[data-rep-page] .topbar-right .avatar,
+	body[data-rep-page] .topbar-right a[href="/retail/logout"],
+	body[data-rep-page] .topbar-right a[href="/retail/dashboard"] { display: none; }
+	body[data-rep-page] .topbar-right .btn { padding: 8px 10px; font-size: 12.5px; }
+}
+@media (max-width: 420px) {
+	#rep-filters { grid-template-columns: 1fr; }
+}

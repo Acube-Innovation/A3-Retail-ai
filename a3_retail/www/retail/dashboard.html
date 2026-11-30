@@ -36,6 +36,59 @@
 			<div class="hello">{{ greeting }}, <strong>{{ me.employee_name.split(" ")[0] }}</strong>
 				— {{ _("here is your branch right now.") }}</div>
 
+			{% if overview %}
+			{#- The owner's first screen, laid out as myBillBook laid it out:
+			    three figures, the last five transactions, the week's sales. -#}
+			<section class="biz" id="biz">
+				<div class="biz-head">
+					<h2>{{ _("Business Overview") }}
+						<button class="biz-eye" id="biz-eye" type="button"
+						        title="{{ _('Hide business amounts') }}">{{ _("Hide amounts") }}</button></h2>
+					<span class="biz-stamp">{{ _("Last updated") }}: <b id="biz-stamp"></b></span>
+				</div>
+				<div class="biz-cards">
+					<a class="biz-card is-in" href="/retail/reports?report={{ 'Party Wise Outstanding'|urlencode }}">
+						<span>↓ {{ _("To Collect") }}</span><b id="biz-collect" data-amount></b></a>
+					<a class="biz-card is-out" href="/retail/reports?report={{ 'Party Wise Outstanding'|urlencode }}">
+						<span>↑ {{ _("To Pay") }}</span><b id="biz-pay" data-amount></b></a>
+					<a class="biz-card is-bank" href="/retail/reports?report={{ 'Cash and Bank Report (All Payments)'|urlencode }}">
+						<span>{{ _("Total Cash + Bank Balance") }}</span><b id="biz-cash" data-amount></b></a>
+				</div>
+
+				<div class="biz-grid">
+					<div class="panel biz-latest">
+						<div class="panel-head"><h2>{{ _("Latest Transactions") }}</h2></div>
+						<div class="panel-body">
+							<table class="biz-table">
+								<thead><tr><th>{{ _("Date") }}</th><th>{{ _("Type") }}</th>
+									<th>{{ _("Txn No") }}</th><th>{{ _("Party Name") }}</th>
+									<th class="num">{{ _("Amount") }}</th></tr></thead>
+								<tbody id="biz-latest"></tbody>
+							</table>
+							<a class="biz-all" href="/retail/reports?report={{ 'Daybook - Staff Wise'|urlencode }}">
+								{{ _("See All Transactions") }}</a>
+						</div>
+					</div>
+
+					<div class="panel biz-sales">
+						<div class="panel-head">
+							<h2>{{ _("Sales Report") }} <span id="biz-span"></span></h2>
+							<select id="biz-period">
+								<option>{{ _("Daily") }}</option><option>{{ _("Weekly") }}</option>
+							</select>
+						</div>
+						<div class="panel-body">
+							<div class="biz-chart" id="biz-chart"></div>
+							<div class="biz-sums">
+								<div><span id="biz-sales-label"></span><b id="biz-sales" data-amount></b></div>
+								<div><span>{{ _("Invoices Made") }}</span><b id="biz-bills"></b></div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</section>
+			{% endif %}
+
 			<section class="notices" id="notices">
 				{% for notice in data.notices %}
 				<div class="notice is-{{ notice.tone }}">{{ notice.text }}</div>
@@ -162,6 +215,71 @@ window.addEventListener("DOMContentLoaded", function () {
 		}
 
 		document.getElementById("stamp").textContent = "Updated " + data.as_of.slice(11, 16);
+	}
+
+	// ---------------------------------------------------- business overview
+	const overview = {{ overview|tojson if overview else "null" }};
+	const rupees = (value) => "\u20b9 " + Math.round(Number(value) || 0).toLocaleString("en-IN");
+	const shortDay = (iso) => new Date(iso + "T00:00:00")
+		.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+	let hidden = localStorage.getItem("a3-hide-amounts") === "1";
+
+	function amount(id, value) {
+		const node = document.getElementById(id);
+		node.dataset.value = value;
+		node.textContent = hidden ? "\u20b9 \u2022\u2022\u2022\u2022\u2022" : rupees(value);
+	}
+
+	function paintSales(sales) {
+		const top = Math.max(...sales.points.map((p) => p.total), 1);
+		document.getElementById("biz-chart").innerHTML = sales.points.map((point) => {
+			const label = sales.period === "Weekly"
+				? shortDay(point.from).slice(0, 6) : shortDay(point.from).slice(0, 6);
+			const height = Math.max(Math.round(point.total / top * 100), point.total ? 3 : 0);
+			return `<div class="biz-bar" title="${escape(shortDay(point.from))}`
+				+ `${point.from !== point.to ? " to " + escape(shortDay(point.to)) : ""}: `
+				+ `${escape(hidden ? "hidden" : rupees(point.total))}, ${point.bills} invoices">
+				<i style="height:${height}%"></i><span>${escape(label)}</span></div>`;
+		}).join("");
+		document.getElementById("biz-span").textContent =
+			"\u2013 " + shortDay(sales.from) + " to " + shortDay(sales.to);
+		document.getElementById("biz-sales-label").textContent =
+			sales.period === "Weekly" ? "Last 8 weeks sales" : "Last 7 days sales";
+		amount("biz-sales", sales.total);
+		document.getElementById("biz-bills").textContent = sales.bills;
+	}
+
+	function paintOverview(data) {
+		amount("biz-collect", data.to_collect);
+		amount("biz-pay", data.to_pay);
+		amount("biz-cash", data.cash_and_bank);
+		document.getElementById("biz-latest").innerHTML = data.latest.length
+			? data.latest.map((row) => `<tr><td>${escape(shortDay(row.date))}</td>
+				<td>${escape(row.type)}</td><td>${escape(row.number)}</td>
+				<td>${escape(row.party)}</td>
+				<td class="num">${escape(hidden ? "\u2022\u2022\u2022" : rupees(row.amount))}</td></tr>`).join("")
+			: '<tr><td colspan="5" class="empty">Nothing in the last week.</td></tr>';
+		paintSales(data.sales);
+		document.getElementById("biz-stamp").textContent =
+			shortDay(data.as_of.slice(0, 10)) + " | " + data.as_of.slice(11, 16);
+		document.getElementById("biz-eye").textContent = hidden ? "Show amounts" : "Hide amounts";
+	}
+
+	if (overview) {
+		let current = overview;
+		paintOverview(current);
+		const reload = async () => {
+			current = await A3.call("a3_retail.api.dashboard.business_overview",
+				{ period: document.getElementById("biz-period").value });
+			paintOverview(current);
+		};
+		document.getElementById("biz-period").addEventListener("change", reload);
+		document.getElementById("biz-eye").addEventListener("click", () => {
+			hidden = !hidden;
+			localStorage.setItem("a3-hide-amounts", hidden ? "1" : "0");
+			paintOverview(current);
+		});
+		refresh.addEventListener("click", () => reload().catch(() => {}));
 	}
 
 	function escape(value) {

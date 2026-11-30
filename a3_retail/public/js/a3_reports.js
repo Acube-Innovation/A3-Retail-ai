@@ -66,7 +66,8 @@ window.REPORTS = (function () {
 			stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${paths[name] || ""}</svg>`;
 	}
 
-	const TONES = { sales: "sky", service: "good", customers: "sky", payments: "warn",
+	const TONES = { gst: "warn", transaction: "good", item: "sky", party: "bad",
+	                favourites: "warn", sales: "sky", service: "good", customers: "sky", payments: "warn",
 	                inventory: "sky", warranty: "good", delivery: "sky", financial: "warn",
 	                people: "sky" };
 
@@ -75,59 +76,133 @@ window.REPORTS = (function () {
 		$("list").innerHTML = '<div class="pos-loading">Loading the reports…</div>';
 		state.catalogue = await A3.call("a3_retail.api.reports.catalogue", {});
 
-		$("cats").innerHTML = state.catalogue.categories.filter((cat) => cat.count).map((cat) => `
-			<button class="ctile rep-cat ${cat.key === state.category ? "is-active" : ""}"
-			        data-cat="${esc(cat.key)}">
-				<div class="ctile-head"><span class="ctile-ico ${TONES[cat.key] || "sky"}">${
-					icon(cat.icon)}</span>
-					<span class="ctile-label">${esc(cat.label)}</span></div>
-				<div class="ctile-value">${cat.count}</div>
-				<div class="ctile-sub">${cat.count === 1 ? "report" : "reports"}</div>
-				<div class="rep-cat-note">${esc(cat.description)}</div>
+		paintHome();
+		route();
+	}
+
+	/** The categories as they stand, with the starred reports as one of them. */
+	function shelves() {
+		const starred = state.catalogue.reports.filter((report) => report.favourite).length;
+		const mine = starred ? [{ key: "favourites", label: "Favourite", icon: "star",
+			count: starred, description: "The reports you have starred" }] : [];
+		return mine.concat(state.catalogue.categories.filter((cat) => cat.count));
+	}
+
+	/** The front page: one box per category. The icon and the name on the
+	 *  left, how many reports on the right, a rule, and what it is for. */
+	function paintHome() {
+		$("cats").innerHTML = shelves().map((cat) => `
+			<button class="rep-cat tone-${TONES[cat.key] || "sky"}" data-cat="${esc(cat.key)}">
+				<span class="rep-cat-top">
+					<span class="ctile-ico ${TONES[cat.key] || "sky"}">${icon(cat.icon)}</span>
+					<span class="rep-cat-name">${esc(cat.label)}</span>
+					<span class="rep-cat-count"><b>${cat.count}</b>
+						${cat.count === 1 ? "Report" : "Reports"}</span>
+				</span>
+				<span class="rep-cat-note">${esc(cat.description)}</span>
 			</button>`).join("");
 
-		$("category").innerHTML = '<option value="all">All categories</option>'
-			+ state.catalogue.categories.filter((cat) => cat.count).map((cat) =>
-				`<option value="${esc(cat.key)}">${esc(cat.label)}</option>`).join("");
-		$("category").value = state.category;
-
 		$("cats").querySelectorAll(".rep-cat").forEach((node) => {
-			node.addEventListener("click", () => {
-				state.category = state.category === node.dataset.cat ? "all" : node.dataset.cat;
-				$("category").value = state.category;
-				paintList();
-			});
+			node.addEventListener("click", () => go({ category: node.dataset.cat }));
 		});
+	}
 
+	// -------------------------------------------------------------- pages
+	/** Three pages share this document: the categories, one category, one
+	 *  report. Which is showing is the address, so the browser's own Back —
+	 *  the only one a phone has — goes where the on-screen one does. */
+	function go(target) {
+		const query = target.report ? "?report=" + encodeURIComponent(target.report)
+			: target.category ? "?category=" + encodeURIComponent(target.category) : "";
+		history.pushState({}, "", "/retail/reports" + query);
+		route();
+		window.scrollTo(0, 0);
+	}
+
+	function route() {
+		const params = new URLSearchParams(window.location.search);
+		const report = params.get("report");
+		const category = params.get("category");
+		if (report) return showReport(report);
+		if (category && shelves().some((cat) => cat.key === category)) return showCategory(category);
+		showHome();
+	}
+
+	function showPage(name) {
+		$("catalogue").hidden = name !== "home";
+		$("shelf").hidden = name !== "category";
+		$("viewer").hidden = name !== "report";
+		$("back").hidden = name === "home";
+		$("print").hidden = name !== "report";
+		$("export").hidden = name !== "report";
+		document.body.dataset.repPage = name;
+	}
+
+	function showHome() {
+		state.report = null;
+		state.category = "all";
+		state.from = null;
+		showPage("home");
+		$("title").textContent = "Reports";
+		$("subtitle").textContent = "Business insights and operational reports";
+		paintHome();
+	}
+
+	function showCategory(key) {
+		const cat = shelves().find((row) => row.key === key);
+		state.report = null;
+		state.category = key;
+		state.from = key;
+		state.query = "";
+		state.scope = "all";
+		$("q").value = "";
+		$("scope").value = "all";
+		// "Show favourites" inside the favourites has nothing to choose between.
+		$("scope").closest("label").hidden = key === "favourites";
+		showPage("category");
+		$("back").textContent = "\u2190 Back to Reports";
+		$("title").textContent = cat.label;
+		$("subtitle").textContent = cat.description;
+		$("shelf-head").className = "rep-banner tone-" + (TONES[key] || "sky");
+		$("shelf-head").innerHTML = `
+			<button class="rep-banner-back" id="shelf-back" type="button">\u2190 All Reports</button>
+			<div class="rep-banner-main">
+				<span class="ctile-ico ${TONES[key] || "sky"}">${icon(cat.icon)}</span>
+				<div><h2>${esc(cat.label)}</h2><p>${esc(cat.description)}</p></div>
+				<span class="rep-cat-count"><b>${cat.count}</b>
+					${cat.count === 1 ? "Report" : "Reports"}</span>
+			</div>`;
+		$("shelf-back").addEventListener("click", () => go({}));
 		paintList();
 	}
 
 	function paintList() {
-		$("cats").querySelectorAll(".rep-cat").forEach((node) => {
-			node.classList.toggle("is-active", node.dataset.cat === state.category);
-		});
-
 		const query = state.query.toLowerCase();
 		let rows = state.catalogue.reports.filter((report) => {
-			if (state.category !== "all" && report.category !== state.category) return false;
+			if (state.category === "favourites") { if (!report.favourite) return false; }
+			else if (state.category !== "all" && report.category !== state.category) return false;
 			if (state.scope === "favourites" && !report.favourite) return false;
 			if (!query) return true;
 			return (report.name + " " + report.description).toLowerCase().indexOf(query) !== -1;
 		});
-		rows = rows.slice().sort((a, b) => (b.favourite ? 1 : 0) - (a.favourite ? 1 : 0)
+		// Shelf by shelf, in the catalogue's own order — GST, Transaction, Item
+		// and Party first, as myBillBook lays them out — and by name within one.
+		const shelf = {};
+		state.catalogue.categories.forEach((cat, index) => { shelf[cat.key] = index; });
+		rows = rows.slice().sort((a, b) => (shelf[a.category] ?? 99) - (shelf[b.category] ?? 99)
 			|| a.name.localeCompare(b.name));
 
 		if (!rows.length) {
 			$("list").innerHTML = `<div class="svc-panel rep-empty">
 				<b>No reports found</b>
-				<span>Try changing the category or the search.</span></div>`;
+				<span>Try a different search, or clear the filters.</span></div>`;
 			return;
 		}
 
 		const labels = {};
 		state.catalogue.categories.forEach((cat) => { labels[cat.key] = cat.label; });
 
-		$("list").innerHTML = rows.map((report) => `
+		const card = (report) => `
 			<article class="rep-card" data-name="${esc(report.name)}">
 				<button class="rep-star ${report.favourite ? "is-on" : ""}"
 				        data-star="${esc(report.name)}" title="Favourite">${icon("star")}</button>
@@ -137,12 +212,13 @@ window.REPORTS = (function () {
 					<span class="pill pill-sky">${esc(labels[report.category] || report.category)}</span>
 					<span class="rep-when">${report.last_run
 						? "Last run " + esc(day(report.last_run)) : "Not run yet"}</span>
-					<button class="btn btn-outline btn-sm" data-open="${esc(report.name)}">View Report</button>
+					<button class="btn btn-view btn-sm" data-open="${esc(report.name)}">View Report</button>
 				</div>
-			</article>`).join("");
+			</article>`;
+		$("list").innerHTML = rows.map((report) => card(report)).join("");
 
 		$("list").querySelectorAll("[data-open]").forEach((node) => {
-			node.addEventListener("click", () => openReport(node.dataset.open));
+			node.addEventListener("click", () => go({ report: node.dataset.open }));
 		});
 		$("list").querySelectorAll("[data-star]").forEach((node) => {
 			node.addEventListener("click", async (event) => {
@@ -155,12 +231,12 @@ window.REPORTS = (function () {
 			});
 		});
 		$("list").querySelectorAll(".rep-card h3").forEach((node) => {
-			node.addEventListener("click", () => openReport(node.closest(".rep-card").dataset.name));
+			node.addEventListener("click", () => go({ report: node.closest(".rep-card").dataset.name }));
 		});
 	}
 
 	// -------------------------------------------------------- one report
-	async function openReport(name) {
+	async function showReport(name) {
 		state.report = name;
 		state.definition = await A3.call("a3_retail.api.reports.definition", { report: name });
 		state.filters = {};
@@ -169,30 +245,26 @@ window.REPORTS = (function () {
 		});
 		if (state.definition.branch_locked) state.filters.branch = state.definition.branch;
 
-		$("catalogue").hidden = true;
-		$("viewer").hidden = false;
-		$("back").hidden = false;
-		$("print").hidden = false;
-		$("export").hidden = false;
+		showPage("report");
+		// Back goes to the category the report was opened from — or, for a
+		// report reached by its own address, to the one it belongs to.
+		if (!state.from) state.from = state.definition.category;
+		const home = shelves().find((cat) => cat.key === state.from);
+		$("back").textContent = "\u2190 Back to " + (home ? home.label : "Reports");
 		$("title").textContent = name;
 		$("subtitle").textContent = state.definition.description || "";
-		history.replaceState({}, "", "/retail/reports?report=" + encodeURIComponent(name));
 
 		paintFilters();
 		runReport();
 	}
 
-	function backToCatalogue() {
-		state.report = null;
-		$("catalogue").hidden = false;
-		$("viewer").hidden = true;
-		$("back").hidden = true;
-		$("print").hidden = true;
-		$("export").hidden = true;
-		$("title").textContent = "Reports";
-		$("subtitle").textContent = "Business insights and operational reports";
-		history.replaceState({}, "", "/retail/reports");
-		paintList();
+	/** One step up: from a report to its category, from a category to the
+	 *  front page. */
+	function goBack() {
+		if (state.report && state.from && shelves().some((cat) => cat.key === state.from)) {
+			return go({ category: state.from });
+		}
+		go({});
 	}
 
 	function paintFilters() {
@@ -582,21 +654,18 @@ window.REPORTS = (function () {
 			clearTimeout(searchTimer);
 			searchTimer = setTimeout(() => { state.query = $("q").value.trim(); paintList(); }, 180);
 		});
-		$("category").addEventListener("change", () => {
-			state.category = $("category").value;
-			paintList();
-		});
 		$("scope").addEventListener("change", () => {
 			state.scope = $("scope").value;
 			paintList();
 		});
 		$("clear").addEventListener("click", () => {
-			state.query = ""; state.category = "all"; state.scope = "all";
-			$("q").value = ""; $("category").value = "all"; $("scope").value = "all";
+			state.query = ""; state.scope = "all";
+			$("q").value = ""; $("scope").value = "all";
 			paintList();
 		});
 
-		$("back").addEventListener("click", backToCatalogue);
+		$("back").addEventListener("click", goBack);
+		window.addEventListener("popstate", route);
 		$("print").addEventListener("click", printReport);
 		$("export").addEventListener("click", exportCsv);
 		$("apply").addEventListener("click", runReport);
@@ -614,8 +683,9 @@ window.REPORTS = (function () {
 			else loadCatalogue();
 		});
 
+		// The address says which of the three pages to open on; `loadCatalogue`
+		// reads it once the categories are known.
 		await loadCatalogue();
-		if (options.report) openReport(options.report);
 	}
 
 	return { start, state };
