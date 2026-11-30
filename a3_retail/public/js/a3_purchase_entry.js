@@ -46,6 +46,11 @@
 		// Saving or holding again writes back to it rather than starting a
 		// second document with the same goods on it.
 		draft: null,
+		// Paying in more than one form — part cash, the rest by transfer.
+		split: false,
+		splits: [],
+		modes: [],
+		payable: 0,
 	};
 	let supplierTimer = null;
 	let pickTimer = null;
@@ -425,6 +430,8 @@
 		$("p-gst-row").classList.toggle("is-rcm", reverseCharge);
 		$("p-gst-row").hidden = !rate;
 		$("p-total").textContent = money(Math.round(payable));
+		state.payable = Math.round(payable);
+		if (state.split) paintSplitTally();
 
 		if ($("rcm-note")) {
 			$("rcm-note").hidden = !reverseCharge;
@@ -743,6 +750,105 @@
 		}
 	}
 
+	// ------------------------------------------------------------ split payment
+	/**
+	 * Pay the bill in more than one form.
+	 *
+	 * Unlike a sale, a purchase need not be paid in full: whatever the lines
+	 * leave short stays on the supplier's account, exactly as an empty Paid
+	 * now box does. So the tally reads what is being paid and what is left
+	 * owing, and only paying more than the bill is refused.
+	 */
+	function setSplit(on) {
+		state.split = on;
+		if (on && !state.splits.length) {
+			const first = $("p-mode").value || state.modes[0] || "Cash";
+			const second = state.modes.find((m) => m !== first) || first;
+			state.splits = [
+				{ mode: first, amount: num($("paid").value) || 0 },
+				{ mode: second, amount: 0 },
+			];
+		}
+		$("p-split-toggle").classList.toggle("is-active", on);
+		$("p-split-toggle").setAttribute("aria-pressed", on ? "true" : "false");
+		$("p-split-toggle").textContent = on ? "Single payment" : "Split payment";
+		$("p-pay-single").hidden = on;
+		$("p-pay-split").hidden = !on;
+		if (on) paintSplit();
+	}
+
+	function paintSplit() {
+		const host = $("p-split-lines");
+		host.textContent = "";
+		state.splits.forEach((line, index) => {
+			const row = document.createElement("div");
+			row.className = "split-line";
+
+			const select = document.createElement("select");
+			select.setAttribute("aria-label", "Paid by");
+			select.innerHTML = state.modes
+				.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+			select.value = line.mode;
+			select.addEventListener("change", () => { state.splits[index].mode = select.value; });
+
+			const wrap = document.createElement("div");
+			wrap.className = "input-rupee";
+			const rupee = document.createElement("span");
+			rupee.textContent = "\u20b9";
+			const amount = document.createElement("input");
+			amount.type = "number";
+			amount.min = "0";
+			amount.step = "0.01";
+			amount.placeholder = "0.00";
+			amount.value = line.amount || "";
+			amount.setAttribute("aria-label", "Amount paid");
+			amount.addEventListener("input", () => {
+				state.splits[index].amount = num(amount.value);
+				paintSplitTally();
+			});
+			wrap.append(rupee, amount);
+
+			const remove = document.createElement("button");
+			remove.type = "button";
+			remove.className = "split-drop";
+			remove.textContent = "\u00d7";
+			remove.title = "Remove this payment";
+			remove.setAttribute("aria-label", "Remove this payment");
+			remove.disabled = state.splits.length <= 1;
+			remove.addEventListener("click", () => {
+				state.splits.splice(index, 1);
+				paintSplit();
+			});
+
+			row.append(select, wrap, remove);
+			host.appendChild(row);
+		});
+		paintSplitTally();
+	}
+
+	/** What the lines come to, against what the supplier is owed. */
+	function splitPaid() {
+		return state.splits.reduce((sum, line) => sum + (Number(line.amount) || 0), 0);
+	}
+
+	function paintSplitTally() {
+		const entered = splitPaid();
+		const left = state.payable - entered;
+		const over = left < -0.5;
+		$("p-split-entered").textContent = money(entered);
+		$("p-split-gap-label").textContent = over ? "Over the bill" : "On the supplier's account";
+		$("p-split-gap").textContent = money(Math.abs(left) < 0.5 ? 0 : Math.abs(left));
+		$("p-split-tally").className = "split-tally " + (over ? "is-bad" : "is-ok");
+	}
+
+	/** Add a line for whatever is still unpaid, on a form not yet used. */
+	function addSplitLine() {
+		const used = state.splits.map((line) => line.mode);
+		const mode = state.modes.find((m) => !used.includes(m)) || state.modes[0] || "Cash";
+		state.splits.push({ mode, amount: Math.max(state.payable - splitPaid(), 0) });
+		paintSplit();
+	}
+
 	// ----------------------------------------------------------------- saving
 	/** Everything on the screen, in the shape both Save and Hold send. */
 	function entryPayload() {
@@ -752,8 +858,15 @@
 			reverse_charge: $("p-rcm") && $("p-rcm").checked ? 1 : 0,
 			date: $("p-date").value,
 			notes: $("p-notes").value.trim(),
-			paid_amount: num($("paid").value),
+			paid_amount: state.split ? 0 : num($("paid").value),
 			mode_of_payment: $("p-mode").value,
+			// Sent only when the payment is split; the single box above is
+			// what the server reads otherwise.
+			payments: state.split
+				? state.splits
+					.filter((line) => (Number(line.amount) || 0) > 0)
+					.map((line) => ({ mode_of_payment: line.mode, amount: Number(line.amount) }))
+				: null,
 			items: state.lines.map((l) => ({
 				item_code: l.item_code, qty: l.qty, rate: l.rate,
 				selling_rate: l.sell || 0,
@@ -903,6 +1016,10 @@
 		const dup = state.lines.find((l, i) => l.serials.some((imei) =>
 			state.lines.some((o, j) => j !== i && o.serials.includes(imei))));
 		if (dup) return note("The same IMEI is on more than one line.", "error");
+		if (state.split && splitPaid() > state.payable + 0.5) {
+			return note(`The payments come to ${money(splitPaid())}, which is more than `
+				+ `the bill of ${money(state.payable)}. Reduce one of them.`, "error");
+		}
 
 		state.saving = true;
 		$("p-save").disabled = true;
@@ -936,8 +1053,11 @@
 			state.meta.billNoRequired = !!boot.bill_no_required;
 			markBillNo();
 
-			$("p-mode").innerHTML = (boot.modes || [])
+			state.modes = boot.modes || [];
+			$("p-mode").innerHTML = state.modes
 				.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+			$("p-split-toggle").addEventListener("click", () => setSplit(!state.split));
+			$("p-split-add").addEventListener("click", addSplitLine);
 
 			// Reverse charge changes what the supplier is owed, so the footer
 			// has to be redrawn the moment it is ticked.

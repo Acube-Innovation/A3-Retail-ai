@@ -349,6 +349,77 @@ class TestBranchPurchases(FrappeTestCase):
 			0,
 		)
 
+	def _two_modes(self):
+		"""Two ways of paying that both have an account behind them."""
+		company = frappe.db.get_single_value("Global Defaults", "default_company")
+		modes = frappe.get_all(
+			"Mode of Payment Account",
+			filters={"company": company, "default_account": ["is", "set"],
+			         "parent": ["in", frappe.get_all(
+			             "Mode of Payment", filters={"enabled": 1}, pluck="name")]},
+			pluck="parent", order_by="parent")
+		modes = list(dict.fromkeys(modes))
+		if len(modes) < 2:
+			self.skipTest("fewer than two payment modes have an account")
+		return modes[0], modes[1]
+
+	def test_a_bill_can_be_paid_in_two_forms(self):
+		first, second = self._two_modes()
+		result = purchases.create({
+			"supplier": self._supplier(),
+			"items": [{"item_code": "ACC-TGL-A55", "qty": 2, "rate": 150}],
+			"payments": [{"mode_of_payment": first, "amount": 100},
+			             {"mode_of_payment": second, "amount": 200}],
+		})
+		paid = frappe.get_all(
+			"Payment Entry Reference",
+			filters={"reference_name": result["purchase"], "docstatus": 1},
+			fields=["parent", "allocated_amount"])
+		modes = {frappe.db.get_value("Payment Entry", row.parent, "mode_of_payment"):
+		         flt(row.allocated_amount) for row in paid}
+		self.assertEqual(modes, {first: 100.0, second: 200.0})
+		self.assertEqual(flt(result["outstanding"]), 0)
+
+	def test_a_split_may_leave_the_rest_on_the_suppliers_account(self):
+		first, second = self._two_modes()
+		result = purchases.create({
+			"supplier": self._supplier(),
+			"items": [{"item_code": "ACC-TGL-A55", "qty": 2, "rate": 150}],
+			"payments": [{"mode_of_payment": first, "amount": 50},
+			             {"mode_of_payment": second, "amount": 100}],
+		})
+		self.assertAlmostEqual(flt(result["outstanding"]),
+		                       flt(result["grand_total"]) - 150, places=2)
+
+	def test_a_split_that_comes_to_more_than_the_bill_is_refused(self):
+		first, second = self._two_modes()
+		with self.assertRaises(frappe.ValidationError):
+			purchases.create({
+				"supplier": self._supplier(),
+				"items": [{"item_code": "ACC-TGL-A55", "qty": 1, "rate": 150}],
+				"payments": [{"mode_of_payment": first, "amount": 150},
+				             {"mode_of_payment": second, "amount": 150}],
+			})
+
+	def test_two_lines_in_the_same_form_are_one_payment(self):
+		rows = purchases._payment_rows({"payments": [
+			{"mode_of_payment": "Cash", "amount": 100},
+			{"mode_of_payment": "Cash", "amount": 50},
+			{"mode_of_payment": "Cash", "amount": 0}]})
+		self.assertEqual(rows, [{"mode_of_payment": "Cash", "amount": 150.0}])
+
+	def test_a_payment_in_a_form_the_shop_does_not_use_is_refused(self):
+		self.assertRaises(frappe.ValidationError, purchases._payment_rows,
+		                  {"payments": [{"mode_of_payment": "Seashells", "amount": 10}]})
+
+	def test_the_screen_offers_the_split(self):
+		folder = frappe.get_app_path("a3_retail")
+		markup = open(os.path.join(folder, "www", "retail", "purchase_entry.html")).read()
+		script = open(os.path.join(folder, "public", "js", "a3_purchase_entry.js")).read()
+		self.assertIn('id="p-split-toggle"', markup)
+		self.assertIn("function setSplit(on)", script)
+		self.assertIn("payments: state.split", script)
+
 	def test_paying_more_than_the_bill_is_refused(self):
 		with self.assertRaises(frappe.ValidationError):
 			purchases.create({
