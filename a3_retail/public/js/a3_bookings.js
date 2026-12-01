@@ -32,6 +32,23 @@ window.BOOKINGS = (function () {
 			.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 	}
 
+	/**
+	 * A moment on two lines: the day read at a glance, the time beneath it.
+	 *
+	 * A list is scanned down the day column, never the minute, so the day is
+	 * the line that gets the weight and the clock drops to a whisper. It also
+	 * halves the column's width, which is what buys the table its screen.
+	 */
+	function stacked(value, late) {
+		if (!value) return "—";
+		const date = new Date(String(value).replace(" ", "T"));
+		if (isNaN(date)) return esc(String(value));
+		const day = date.toLocaleString("en-IN", { day: "2-digit", month: "short" });
+		const time = date.toLocaleString("en-IN", { hour: "numeric", minute: "2-digit",
+		                                           hour12: true }).toLowerCase();
+		return `<b class="${late ? "warn-red" : ""}">${esc(day)}</b><small>${esc(time)}</small>`;
+	}
+
 	function stamp(value) {
 		if (!value) return "—";
 		const date = new Date(String(value).replace(" ", "T"));
@@ -81,7 +98,7 @@ window.BOOKINGS = (function () {
 	// ------------------------------------------------------------- loading
 	function skeleton(rows) {
 		$("rows").innerHTML = Array.from({ length: rows }, () =>
-			'<tr class="is-skeleton">' + "<td><span></span></td>".repeat(15) + "</tr>").join("");
+			'<tr class="is-skeleton">' + "<td><span></span></td>".repeat(13) + "</tr>").join("");
 	}
 
 	async function load(page) {
@@ -97,7 +114,7 @@ window.BOOKINGS = (function () {
 			paintTiles(tiles);
 			paintRows(data);
 		} catch (error) {
-			$("rows").innerHTML = `<tr><td colspan="15" class="bill-empty-cell">
+			$("rows").innerHTML = `<tr><td colspan="13" class="bill-empty-cell">
 				<b>Could not load the bookings.</b><span>${esc(error.message)}</span></td></tr>`;
 		}
 	}
@@ -147,7 +164,7 @@ window.BOOKINGS = (function () {
 		state.rows = data.rows;
 
 		if (!data.rows.length) {
-			$("rows").innerHTML = `<tr><td colspan="15" class="bill-empty-cell">
+			$("rows").innerHTML = `<tr><td colspan="13" class="bill-empty-cell">
 				<b>No bookings found</b>
 				<span>Try a different search, or book a device in at the counter.</span></td></tr>`;
 		} else {
@@ -156,15 +173,19 @@ window.BOOKINGS = (function () {
 					<td><a class="bill-no" href="/retail/booking?name=${encodeURIComponent(row.name)}">${
 						esc(row.name)}</a>${row.priority === "Urgent (Same Day)" || row.priority === "High"
 							? `<small class="row-flag">${esc(row.priority)}</small>` : ""}</td>
-					<td class="nowrap">${esc(stamp(row.received_on))}</td>
-					<td>${esc(row.customer_name || row.customer)}</td>
-					<td class="nowrap">${esc(row.customer_mobile || "—")}</td>
-					<td>${esc(row.device || "—")}<small>${esc(row.repair_category || "")}</small></td>
-					<td class="nowrap">${esc(row.imei_1 || row.serial_no || "—")}</td>
-					<td class="cell-clip" title="${esc(row.complaint_description || "")}">${
-						esc((row.complaint_description || "—").slice(0, 60))}</td>
+					<td class="stack nowrap">${stacked(row.received_on)}</td>
+					<td class="stack">${esc(row.customer_name || row.customer)}
+						<small>${esc(row.customer_mobile || "—")}</small></td>
+					<td class="stack">${esc(row.device || "—")}<small>${
+						row.imei_1 || row.serial_no
+							? (row.imei_1 ? "IMEI " : "Serial ")
+							  + esc(row.imei_1 || row.serial_no)
+							: "no IMEI on file"}</small></td>
+					<td class="stack cell-clip" title="${esc(row.complaint_description || "")}">${
+						esc((row.complaint_description || "—").slice(0, 60))}
+						<small>${esc(row.repair_category || "—")}</small></td>
 					<td class="nowrap">${esc(row.technician_name || "Unassigned")}</td>
-					<td class="nowrap ${row.overdue ? "warn-red" : ""}">${esc(stamp(row.estimated_delivery_date))}</td>
+					<td class="stack nowrap">${stacked(row.estimated_delivery_date, row.overdue)}</td>
 					<td><span class="pill ${row.tone}">${esc(row.status)}</span></td>
 					<td class="num strong">${money(row.grand_total)}</td>
 					<td class="num good">${money(row.advance_amount)}</td>

@@ -1,0 +1,185 @@
+{
+ "actions": [],
+ "autoname": "format:{branch} - {printer_label}",
+ "creation": "2026-11-30 10:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "branch",
+  "printer_label",
+  "printer_type",
+  "is_active",
+  "col_break_1",
+  "queue",
+  "till",
+  "is_default",
+  "direct_print",
+  "copies",
+  "paper_section",
+  "paper_size",
+  "print_format",
+  "col_break_2",
+  "send_raw",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "branch",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Branch",
+   "options": "Branch",
+   "reqd": 1
+  },
+  {
+   "fieldname": "printer_label",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Name at the counter",
+   "description": "What the staff call it, e.g. \"Front counter thermal\"",
+   "reqd": 1
+  },
+  {
+   "fieldname": "printer_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Kind of printer",
+   "options": "Thermal\nLabel\nA4",
+   "reqd": 1
+  },
+  {
+   "default": "1",
+   "fieldname": "is_active",
+   "fieldtype": "Check",
+   "label": "In use"
+  },
+  {
+   "fieldname": "col_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "queue",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Printer name on the till",
+   "description": "Exactly as the till reports it, e.g. TVSE-LP-46-NEO-U-1",
+   "reqd": 1
+  },
+  {
+   "fieldname": "till",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Only on this till",
+   "description": "The computer's name, as the print helper reports it. Leave empty and every till at this branch uses it."
+  },
+  {
+   "default": "0",
+   "fieldname": "is_default",
+   "fieldtype": "Check",
+   "label": "Use this one for its kind"
+  },
+  {
+   "default": "0",
+   "fieldname": "direct_print",
+   "fieldtype": "Check",
+   "label": "Print without the dialogue",
+   "description": "Needs the till print helper running. Without it the dialogue still opens."
+  },
+  {
+   "default": "1",
+   "fieldname": "copies",
+   "fieldtype": "Int",
+   "label": "Copies"
+  },
+  {
+   "fieldname": "paper_section",
+   "fieldtype": "Section Break",
+   "label": "Paper and format"
+  },
+  {
+   "fieldname": "paper_size",
+   "fieldtype": "Data",
+   "label": "Paper size",
+   "description": "2 inch or 3 inch for thermal; 50 x 25mm and the like for labels"
+  },
+  {
+   "fieldname": "print_format",
+   "fieldtype": "Link",
+   "label": "Print format",
+   "options": "Print Format",
+   "description": "Leave empty to use whatever the screen would have used"
+  },
+  {
+   "fieldname": "col_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "send_raw",
+   "fieldtype": "Check",
+   "label": "Send the printer's own language",
+   "description": "For the label printer, which speaks ZPL and draws its own barcode"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-11-30 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "A3 Retail Operations",
+ "name": "Branch Printer",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "permlevel": 0,
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "A3 Retail Admin",
+   "permlevel": 0,
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "A3 Branch Staff",
+   "permlevel": 0,
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 0,
+   "print": 0,
+   "email": 0,
+   "share": 0
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

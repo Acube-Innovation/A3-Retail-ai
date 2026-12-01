@@ -692,6 +692,88 @@ def advance(name: str, status: str, remarks: str | None = None,
 	return moved
 
 
+@frappe.whitelist()
+def quick_advance(name: str, statuses, remarks: str | None = None,
+                  changed_on=None) -> dict:
+	"""Several steps at once, for a repair finished over the counter.
+
+	A phone whose fault is obvious and whose fix takes two minutes still has
+	to walk Booked in → Being looked at → Under repair → Ready, which is four
+	dialogues for one piece of work. This takes the steps a person ticked and
+	applies them in the order given.
+
+	**It invents no path of its own.** Each tick is checked against the job
+	card's own state machine before anything is written, and where two ticks
+	are not adjacent the real route between them is walked rather than jumped
+	— `state.path_to` exists for exactly that, and says why: a status log that
+	teleports cannot be read back later. So the whole chain is validated
+	first, and a selection that cannot happen is refused in one message with
+	nothing written.
+
+	The legality rules are not a table kept here. They are `ALLOWED` on the
+	doctype, asked afresh at each hop, so this cannot drift away from what the
+	desk permits.
+	"""
+	doc = _open_booking(name)
+	require_permission("Service Job Card", "write", doc)
+
+	wanted = frappe.parse_json(statuses) if isinstance(statuses, str) else statuses
+	wanted = [str(s).strip() for s in (wanted or []) if str(s).strip()]
+	if not wanted:
+		frappe.throw(_("Tick at least one thing to record."), title=_("Nothing ticked"))
+
+	reason = (remarks or "").strip()
+	started_at = doc.status
+	route = _route_through(started_at, wanted, reason)
+
+	from a3_retail.a3_retail_service.doctype.service_job_card.service_job_card import set_status
+
+	when = _stage_time(doc, changed_on)
+	moved = None
+	for status in route:
+		moved = set_status(name, status, reason or None, changed_on=when)
+
+	# One entry, not one per hop: the counter did a single thing and the
+	# comment should read as a single thing. The status log underneath keeps
+	# every hop, because that is the part a warranty claim is argued from.
+	doc.reload()
+	doc.add_comment("Comment", text=_("Quick repair: {0} → {1}{2}").format(
+		_(started_at), _(route[-1]), f" — {reason}" if reason else ""))
+	return moved or {}
+
+
+def _route_through(start: str, wanted: list[str], reason: str) -> list[str]:
+	"""Every hop needed to visit `wanted` in order, or a readable refusal."""
+	for status in wanted:
+		if status in NOT_A_BUTTON:
+			frappe.throw(
+				_("Use Hand over to deliver — it needs the customer's code."),
+				title=_("Not this way"))
+		if status in NEEDS_REASON and not reason:
+			frappe.throw(
+				_("{0} needs a reason, so whoever picks this up next knows.")
+				.format(_(status)), title=_("A reason is needed"))
+
+	route: list[str] = []
+	current = start
+	for status in wanted:
+		if status == current:
+			continue
+		hops = ([status] if status in st.next_statuses(current)
+		        else st.path_to(current, status))
+		if not hops:
+			frappe.throw(
+				_("A repair at {0} cannot reach {1}. Untick it and the ones "
+				  "after it.").format(_(current), _(status)),
+				title=_("That cannot happen"))
+		route.extend(hops)
+		current = status
+	if not route:
+		frappe.throw(_("That is where the repair already stands."),
+		             title=_("Nothing to do"))
+	return route
+
+
 def _stage_time(doc, given):
 	"""When a step happened, if the counter said rather than letting it be now.
 

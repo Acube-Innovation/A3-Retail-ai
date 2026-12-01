@@ -103,27 +103,24 @@ window.BOOKING = (function () {
 		const data = state.data;
 		const totals = data.totals;
 
-		$("title").textContent = "Booking " + data.name;
-		$("subtitle").innerHTML = `<span class="pill ${data.tone}">${esc(data.status)}</span>
-			${data.is_delayed ? '<span class="pill pill-bad">Running late</span>' : ""}
-			${data.priority && data.priority !== "Normal"
-				? `<span class="pill pill-warn">${esc(data.priority)}</span>` : ""}
-			<span class="topbar-when">Booked ${esc(stamp(data.received_on))}</span>`;
-
-		$("top-actions").insertAdjacentHTML("afterbegin", `
-			<button class="btn btn-primary btn-icon" id="print-top">${icon("print")} Print</button>
-			<button class="btn btn-outline btn-icon" id="print-top-thermal">${
-				icon("print")} Thermal</button>
-			<button class="btn btn-outline btn-icon" id="print-top-label">${
-				icon("barcode")} Print Barcode</button>
-			<a class="btn btn-outline btn-icon" href="/retail/service?booking=${
-				encodeURIComponent(data.name)}">${icon("wrench")} Open at the counter</a>`);
-		$("print-top").addEventListener("click", () => print(false));
-		$("print-top-thermal").addEventListener("click", () => print(true));
-		$("print-top-label").addEventListener("click", printBarcode);
+		$("title").textContent = "Booking";
+		$("subtitle").innerHTML =
+			`<span class="topbar-when">Booked ${esc(stamp(data.received_on))}</span>`;
 
 		$("body").innerHTML = `
 			<section class="svc-panel wb" id="wb"></section>
+			<button class="bk-recordbtn" id="open-record" type="button">
+				<span>The full record</span>
+				<small>the slip, payments, hand-over and everything that happened</small>
+			</button>
+			<div class="modal bk-record" id="record-modal" hidden>
+			<div class="modal-card bk-record-card">
+				<div class="bk-record-head">
+					<h3>${esc(data.name)} — the full record</h3>
+					<button class="modal-x" id="record-close" type="button"
+					        aria-label="Close">&times;</button>
+				</div>
+				<div class="bk-record-body">
 			<section class="svc-panel inv-sheet">
 				<header class="inv-head">
 					<div class="inv-brand">
@@ -238,17 +235,12 @@ window.BOOKING = (function () {
 				${data.feedback ? feedbackPanel(data.feedback) : ""}
 				${timelinePanel(data.activity)}
 			</section>
+				</div>
+			</div>
+			</div>
 
 			<section class="inv-actions">
 				<a class="btn btn-quiet btn-icon" href="/retail/bookings">${icon("back")} Back to Bookings</a>
-				<button class="btn btn-primary btn-icon" id="print-bottom">${
-					icon("print")} Print Acknowledgement</button>
-				<button class="btn btn-outline btn-icon" id="print-bottom-thermal">${
-					icon("print")} Thermal</button>
-				<button class="btn btn-outline btn-icon" id="print-bottom-label">${
-					icon("barcode")} Print Barcode</button>
-				<a class="btn btn-outline btn-icon" href="/retail/service?booking=${
-					encodeURIComponent(data.name)}">${icon("wrench")} Open at the counter</a>
 				${data.can.take_money && totals.balance > 0
 					? `<button class="btn btn-orange btn-icon" id="collect">${
 						icon("cash")} Take Payment</button>` : ""}
@@ -269,9 +261,25 @@ window.BOOKING = (function () {
 
 		paintWork();
 
-		$("print-bottom").addEventListener("click", () => print(false));
-		$("print-bottom-thermal").addEventListener("click", () => print(true));
-		$("print-bottom-label").addEventListener("click", printBarcode);
+		// Opened as a page of its own rather than unfolded in place: the whole
+		// record is a bill, three parties and a history, and read side by side
+		// in one screen it needs no scrolling. Escape closes it, like every
+		// other dialogue on this screen.
+		if ($("open-record")) {
+			$("open-record").addEventListener("click", () => {
+				$("record-modal").hidden = false;
+			});
+		}
+		if ($("record-close")) {
+			$("record-close").addEventListener("click", () => {
+				$("record-modal").hidden = true;
+			});
+		}
+		if ($("record-modal")) {
+			$("record-modal").addEventListener("click", (event) => {
+				if (event.target === $("record-modal")) $("record-modal").hidden = true;
+			});
+		}
 		if ($("collect")) $("collect").addEventListener("click", askPayment);
 		if ($("add-note")) $("add-note").addEventListener("click", askNote);
 		if ($("otp")) $("otp").addEventListener("click", resendOtp);
@@ -309,6 +317,22 @@ window.BOOKING = (function () {
 		"Delivered": 4, "Closed": 4, "Cancelled": 4,
 	};
 
+	/** Open a drop-down, and shut it when anything else is touched. */
+	function menuToggle(buttonId, menuId) {
+		const button = $(buttonId);
+		const menu = $(menuId);
+		if (!button || !menu) return;
+		button.addEventListener("click", (event) => {
+			event.stopPropagation();
+			const opening = menu.hidden;
+			document.querySelectorAll(".bk-menu").forEach((other) => {
+				other.hidden = true;
+			});
+			menu.hidden = !opening;
+		});
+		menu.addEventListener("click", () => { menu.hidden = true; });
+	}
+
 	async function paintWork() {
 		const host = $("wb");
 		if (!host) return;
@@ -329,70 +353,162 @@ window.BOOKING = (function () {
 			`<option value="${esc(row.employee)}"${row.employee === work.technician
 				? " selected" : ""}>${esc(row.employee_name)}</option>`).join("");
 
-		host.innerHTML = `
-			<div class="wb-head">
-				<h2>The repair</h2>
-				<span class="pill ${esc(work.tone)}">${esc(work.status)}</span>
+		// One next action, said once. The step the bench is most likely to
+		// take becomes the only filled button on the screen; the rest, and
+		// anything that needs a reason given (cancelling, putting on hold),
+		// fold into the overflow so a destructive thing is never the same
+		// size as the thing you meant to press.
+		const steps = work.steps || [];
+		const main = steps.find((step) => !step.needs_reason) || null;
+		const rest = steps.filter((step) => step !== main);
+		const held = work.accessories_out || [];
+		const owed = data.totals.balance;
+		// Three lines, not two: the second line is what the thing is, the
+		// third is the one detail a bench actually reaches for next — the
+		// number to ring, the IMEI to match, whether the warranty pays.
+		const fact = (label, value, under) =>
+			`<div class="bk-fact"><b>${label}</b><span>${value}</span>${
+				under ? `<small>${under}</small>` : '<small class="is-blank">—</small>'}</div>`;
+		const stepButton = (step, cls) =>
+			`<button class="${cls} wb-step" type="button" data-step="${esc(step.status)}"
+			         data-reason="${step.needs_reason ? 1 : 0}">
+				<b>${esc(step.label)}</b><span>${esc(step.hint)}</span></button>`;
+
+		host.innerHTML = !work.can_work
+			? '<p class="muted wb-none">You can see this repair but not work on it.</p>'
+			: `
+			<div class="bk-hero">
+				<div class="bk-id">
+					<div class="bk-idline">
+						<span class="bk-no">${esc(data.name)}</span>
+						<span class="pill ${esc(work.tone)}">${esc(work.status)}</span>
+						${data.is_delayed ? '<span class="pill pill-bad">Running late</span>' : ""}
+						${data.priority && data.priority !== "Normal"
+							? `<span class="pill pill-warn">${esc(data.priority)}</span>` : ""}
+						<span class="pill ${owed > 0 ? "pill-warn" : "pill-good"}">${
+							esc(data.totals.payment_status || "Unpaid")}</span>
+					</div>
+				</div>
+				<div class="bk-acts">
+					<div class="bk-split">
+						<button class="btn btn-icon" id="wb-print" type="button">${
+							icon("print")} Print</button>
+						<button class="btn bk-caret" id="wb-print-more" type="button"
+						        aria-label="Other ways to print">▾</button>
+						<div class="bk-menu" id="wb-print-menu" hidden>
+							<button class="bk-mi" id="wb-print-thermal" type="button">${
+								icon("print")}<b>Thermal slip</b></button>
+							<button class="bk-mi" id="wb-print-label" type="button">${
+								icon("barcode")}<b>Device sticker</b></button>
+						</div>
+					</div>
+					${main ? stepButton(main, "btn bk-go") : ""}
+					<div class="bk-split">
+						<button class="btn bk-dots" id="wb-more" type="button"
+						        aria-label="Everything else">⋯</button>
+						<div class="bk-menu bk-menu-right" id="wb-menu" hidden>
+							${rest.map((step) => stepButton(step,
+								step.needs_reason ? "bk-mi bk-mi-bad" : "bk-mi")).join("")}
+							<a class="bk-mi" href="/retail/service?booking=${
+								encodeURIComponent(data.name)}">${icon("wrench")}<b>Open at the counter</b></a>
+						</div>
+					</div>
+				</div>
 			</div>
 
-			<ol class="wb-rail">${STAGES.map((label, index) => `
-				<li class="${index < stage ? "is-done" : index === stage ? "is-now" : ""}">
-					<span class="dot">${index + 1}</span><span>${label}</span></li>`).join("")}
-			</ol>
-
-			${work.can_work ? `
-			<div class="wb-bar">
-				<label class="field wb-bench"><span>On the bench of</span>
-					<div class="wb-pair">
-						<select id="wb-tech">${bench || '<option value="">No technicians listed</option>'}</select>
-						<button class="btn btn-quiet" id="wb-assign" type="button">Assign</button>
-					</div></label>
+			<div class="bk-factbox">
+				${fact("Customer", esc(data.customer.customer_name)
+					+ (data.customer.is_repeat ? " <small>· repeat</small>" : ""),
+					esc(data.customer.mobile_no || ""))}
+				${fact("Device", esc(deviceTitle(data.device)
+					|| data.device.device_type || "—"),
+					data.device.imei_1 ? "IMEI " + esc(data.device.imei_1)
+						: esc(data.device.serial_no || ""))}
+				${fact("Fault", esc(data.repair_category || "—"),
+					`<span class="${data.warranty.type === "Out of Warranty"
+						? "bk-due" : "bk-good"}">${
+						esc(data.warranty.type || "Out of Warranty")}</span>`)}
+				${fact("Promised", `<span class="${data.is_delayed ? "bk-due" : ""}">${
+					esc(stamp(data.promised)) || "—"}</span>`,
+					"booked " + esc(stamp(data.received_on)))}
+				${fact("Taken in by", esc(data.received_by || "—"),
+					data.technician_name
+						? "bench: " + esc(data.technician_name)
+						: "no technician yet")}
 			</div>
 
-			<div id="wb-lines"></div>
+			<div class="bk-track">
+				<ol class="bk-rail">${STAGES.map((label, index) => `
+					<li class="${index < stage ? "is-done" : index === stage ? "is-now" : ""}">
+						<span class="dot">${index < stage ? "✓" : index + 1}</span>
+						<span>${label}</span></li>`).join("")}
+				</ol>
+				${held.length ? `
+					<div class="bk-alert">
+						<span>Still holding the customer's ${held.map(esc).join(", ")}.</span>
+						<button class="btn btn-quiet" id="wb-acc-back" type="button">Handed back</button>
+					</div>` : ""}
+				${!steps.length ? `<p class="bk-rest">${esc(work.waiting_on
+					|| "Nothing more to do here — this job is finished.")}</p>` : ""}
+			</div>
 
-			${work.steps.length ? `
-				<div class="wb-steps">${work.steps.map((step) => `
-					<button class="wb-step" data-step="${esc(step.status)}"
-					        data-reason="${step.needs_reason ? 1 : 0}">
-						<b>${esc(step.label)}</b><span>${esc(step.hint)}</span></button>`).join("")}
-				</div>`
-				: `<p class="muted wb-none">${esc(work.waiting_on
-					|| "Nothing more to do here — this job is finished.")}</p>`}
+			<div class="bk-cols">
+				<div id="wb-lines" class="bk-card"></div>
+				<aside class="bk-side">
+					<div class="bk-card">
+						<h3>${icon("cash")} Money</h3>
+						<div class="bk-money ${owed > 0 ? "is-due" : "is-paid"}">${
+							money(owed > 0 ? owed : data.totals.grand_total)}${
+							owed > 0 ? " due" : " settled"}</div>
+						<div class="bk-kv"><span>Billed</span><b>${
+							money(data.totals.grand_total)}</b></div>
+						<div class="bk-kv"><span>Taken</span><b>${
+							data.totals.advance ? money(data.totals.advance) : "—"}</b></div>
+						${data.can.take_money && owed > 0
+							? `<button class="btn bk-go bk-full btn-icon" id="wb-pay"
+							      type="button">${icon("cash")} Take payment</button>` : ""}
+						${data.can.invoice
+							? `<button class="btn bk-full btn-icon" id="wb-invoice"
+							      type="button">${icon("file")} Generate the bill</button>` : ""}
+						${data.sales_invoice
+							? `<button class="btn bk-full btn-icon" id="wb-print-invoice"
+							      type="button" data-url="${esc(data.invoice_url || "")}">${
+								icon("print")} Print ${esc(data.sales_invoice)}</button>
+							   <button class="btn bk-full btn-icon" id="wb-print-invoice-thermal"
+							      type="button" data-url="${esc(data.invoice_url || "")}">${
+								icon("print")} Thermal bill</button>` : ""}
+						${data.can.deliver
+							? `<button class="btn bk-go bk-full btn-icon" id="wb-deliver"
+							      type="button">${icon("wrench")} Hand over</button>
+							   <p class="bk-hint">${work.require_otp === false
+								? "Check who is collecting."
+								: "Needs the code sent to their phone."}</p>` : ""}
+					</div>
 
-			${work.accessories_out.length ? `
-				<div class="wb-acc">
-					<span>Still holding the customer's ${work.accessories_out.map(esc).join(", ")}.</span>
-					<button class="btn btn-quiet" id="wb-acc-back" type="button">Handed back</button>
-				</div>` : ""}
+					<div class="bk-card">
+						<h3>${icon("key")} On the bench of</h3>
+						<select id="wb-tech">${bench
+							|| '<option value="">No technicians listed</option>'}</select>
+						<p class="bk-hint">Saves as soon as you pick.</p>
+						<div class="bk-kv bk-kv-top"><span>Hand-over</span><b>${
+							esc(data.delivery.mode || "Counter Pickup")}</b></div>
+					</div>
+				</aside>
+			</div>`;
 
-			${(data.can.deliver || data.can.invoice || data.sales_invoice) ? `
-				<div class="wb-finish">
-					${data.can.invoice
-						? `<button class="btn btn-invoice btn-icon" id="wb-invoice">${
-							icon("print")} Generate the bill</button>` : ""}
-					${data.sales_invoice
-						? `<button class="btn btn-outline btn-icon" id="wb-print-invoice"
-						      data-url="${esc(data.invoice_url || "")}">${
-							icon("print")} Print ${esc(data.sales_invoice)}</button>
-						   <button class="btn btn-outline btn-icon" id="wb-print-invoice-thermal"
-						      data-url="${esc(data.invoice_url || "")}">${
-							icon("print")} Thermal</button>` : ""}
-					${data.can.deliver
-						? `<button class="btn btn-primary btn-icon" id="wb-deliver">${
-							icon("wrench")} Hand over to the customer</button>` : ""}
-					<span class="muted">${data.can.deliver
-						? (work.require_otp === false
-							? "Check who is collecting."
-							: "Needs the code sent to their phone.")
-						: "Bill it before it goes out."}</span>
-				</div>` : ""}
-			` : '<p class="muted wb-none">You can see this repair but not work on it.</p>'}`;
-
-		if ($("wb-assign")) $("wb-assign").addEventListener("click", assignBench);
+		// Assigning is one action, so it is one gesture: the old Assign
+		// button only existed to confirm a choice already made.
+		if ($("wb-tech")) $("wb-tech").addEventListener("change", assignBench);
 		if ($("wb-acc-back")) $("wb-acc-back").addEventListener("click", accessoriesBack);
 		if ($("wb-deliver")) $("wb-deliver").addEventListener("click", askHandOver);
 		if ($("wb-invoice")) $("wb-invoice").addEventListener("click", billNow);
+		if ($("wb-pay")) $("wb-pay").addEventListener("click", askPayment);
+		if ($("wb-print")) $("wb-print").addEventListener("click", () => print(false));
+		if ($("wb-print-thermal"))
+			$("wb-print-thermal").addEventListener("click", () => print(true));
+		if ($("wb-print-label")) $("wb-print-label").addEventListener("click", printBarcode);
+		menuToggle("wb-print-more", "wb-print-menu");
+		menuToggle("wb-more", "wb-menu");
 		// The repair bill, on either paper, straight to the printer.
 		if ($("wb-print-invoice"))
 			$("wb-print-invoice").addEventListener("click", function () {
@@ -435,9 +551,12 @@ window.BOOKING = (function () {
 		host.innerHTML = `
 			<div class="wb-lines-head">
 				<h3>Parts and work</h3>
-				<span class="wb-sum">${data.rows.length
-					? `${money(data.totals.parts)} parts · ${money(data.totals.labour)} work`
-					: "nothing on it yet"}</span>
+				${data.rows.length ? `
+					<div class="wb-sum">
+						<span>Parts <b>${money(data.totals.parts)}</b></span>
+						<span>Work <b>${money(data.totals.labour)}</b></span>
+					</div>`
+					: '<span class="wb-sum is-empty">nothing on it yet</span>'}
 			</div>
 			${data.rows.length ? `
 			<table class="wb-table"><thead><tr>
@@ -592,9 +711,98 @@ window.BOOKING = (function () {
 		$("stage-when").max = new Date().toLocaleDateString("en-CA");
 		A3.datePicker($("stage-when"));
 		$("stage-when").dispatchEvent(new Event("change"));
+		paintAlso(status);
 		$("stage-modal").hidden = false;
 		paintStageLines();
 		$("stage-reason").focus();
+	}
+
+	/**
+	 * The other steps this repair could take, ticked and done in one go.
+	 *
+	 * A phone whose fault is obvious and whose fix takes two minutes still
+	 * walks three or four states. Ticking them here records each, in the
+	 * order shown, through the job card's own rules — the server refuses any
+	 * selection it cannot legally walk, so nothing here invents a path.
+	 */
+	function paintAlso(taking) {
+		const box = $("stage-also");
+		if (!box) return;
+		const others = ((state.work && state.work.steps) || [])
+			.filter((step) => step.status !== taking);
+		if (!others.length) {
+			box.hidden = true;
+			box.innerHTML = "";
+			$("stage-skip").hidden = true;
+			return;
+		}
+		box.hidden = false;
+		box.innerHTML =
+			'<div class="stage-also-head">And then, in this order</div>'
+			+ others.map((step) => `
+				<label class="stage-tick${step.needs_reason ? " is-why" : ""}">
+					<input type="checkbox" data-also="${esc(step.status)}"
+					       data-reason="${step.needs_reason ? 1 : 0}">
+					<span><b>${esc(step.label)}</b><small>${esc(step.hint)}</small></span>
+				</label>`).join("")
+			+ '<p class="stage-also-note" id="stage-also-note" hidden></p>';
+
+		box.querySelectorAll("[data-also]").forEach((tick) => {
+			tick.addEventListener("change", alsoChanged);
+		});
+		alsoChanged();
+	}
+
+	/** Which extra questions the ticks have just made necessary. */
+	function alsoChanged() {
+		const ticked = [...document.querySelectorAll("[data-also]:checked")];
+		const needsWhy = ticked.some((t) => t.dataset.reason === "1")
+			|| (state.stage || {}).needsReason;
+		const handBack = ticked.some((t) => /repair/i.test(t.dataset.also)
+			&& /not/i.test(t.dataset.also));
+
+		$("stage-reason-field").hidden = false;
+		$("stage-reason-label").textContent = needsWhy ? "Why" : "Note (optional)";
+
+		const note = $("stage-also-note");
+		if (note) {
+			const held = (state.work && state.work.accessories_out) || [];
+			note.hidden = !(handBack && held.length);
+			note.textContent = handBack && held.length
+				? "Hand the customer's " + held.join(", ") + " back as well — "
+				  + "the Handed back button on the repair records it."
+				: "";
+		}
+		$("stage-skip").hidden = !ticked.length;
+		$("stage-skip").textContent = ticked.length
+			? `Skip and save (${ticked.length + 1} steps)` : "";
+	}
+
+	/** Record this step and every ticked one, in order, in a single go. */
+	async function skipAndSave() {
+		const { status } = state.stage || {};
+		const order = [status].concat(
+			[...document.querySelectorAll("[data-also]:checked")]
+				.map((t) => t.dataset.also));
+		const remarks = $("stage-reason").value.trim();
+		$("stage-skip").disabled = true;
+		try {
+			if ($("stage-tech").value) {
+				await A3.call("a3_retail.api.bookings.assign",
+				              { name: state.name, technician: $("stage-tech").value });
+			}
+			await A3.call("a3_retail.api.bookings.quick_advance",
+			              { name: state.name, statuses: order,
+			                remarks: remarks || null,
+			                changed_on: $("stage-when").value || null });
+			$("stage-modal").hidden = true;
+			toast(`Recorded ${order.length} steps.`, "ok");
+			reload();
+		} catch (error) {
+			$("stage-msg").textContent = error.message || "Could not record it.";
+		} finally {
+			$("stage-skip").disabled = false;
+		}
 	}
 
 	/** The same parts and work, inside the step dialog. */
@@ -611,8 +819,12 @@ window.BOOKING = (function () {
 		host.innerHTML = `
 			<div class="wb-lines-head">
 				<h3>Parts and work</h3>
-				<span class="wb-sum">${data.rows.length
-					? money(data.totals.parts + data.totals.labour) : "nothing on it yet"}</span>
+				${data.rows.length ? `
+					<div class="wb-sum">
+						<span>Parts <b>${money(data.totals.parts)}</b></span>
+						<span>Work <b>${money(data.totals.labour)}</b></span>
+					</div>`
+					: '<span class="wb-sum is-empty">nothing on it yet</span>'}
 			</div>
 			${data.rows.length ? `
 			<table class="wb-table"><thead><tr>
@@ -658,12 +870,17 @@ window.BOOKING = (function () {
 	function adderMarkup(prefix) {
 		return `
 			<div class="wb-add">
-				<input id="${prefix}-find" placeholder="Add a part, a charge or an accessory…"
-				       autocomplete="off">
+				<div class="wb-add-label">Add to this repair</div>
+				<div class="wb-add-row">
+					<input id="${prefix}-find" type="search"
+					       placeholder="Search a part, a charge or an accessory…"
+					       autocomplete="off">
+					${state.canCreateLineItem ? `
+					<button class="btn wb-newline" id="${prefix}-new" type="button"
+						>+ New part or service</button>` : ""}
+				</div>
 				<div class="w-hits" id="${prefix}-hits"></div>
 				${state.canCreateLineItem ? `
-				<button class="link wb-newline" id="${prefix}-new" type="button"
-					>+ Create a new part or service</button>
 				<div class="wb-newform" id="${prefix}-form" hidden>
 					<div class="field-grid three">
 						<label class="field"><span>What is it</span>
@@ -1107,6 +1324,10 @@ window.BOOKING = (function () {
 	}
 
 	// --------------------------------------------------------------- start
+	document.addEventListener("click", () => {
+		document.querySelectorAll(".bk-menu").forEach((m) => { m.hidden = true; });
+	});
+
 	function start(options) {
 		state.name = options.name;
 		state.branch = options.branch;
@@ -1121,6 +1342,7 @@ window.BOOKING = (function () {
 		$("note-save").addEventListener("click", saveNote);
 		$("hand-go").addEventListener("click", confirmHandOver);
 		$("stage-go").addEventListener("click", confirmStage);
+		$("stage-skip").addEventListener("click", skipAndSave);
 		$("hand-who").addEventListener("change", () => {
 			const other = $("hand-who").value === "other";
 			$("hand-other-field").hidden = !other;

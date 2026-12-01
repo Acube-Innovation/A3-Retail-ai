@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="csrf-token" content="{{ csrf_token }}">
+	<meta name="robots" content="noindex">
+	<title>{{ _("Settings") }} · {{ me.branch }} · {{ app_name }}</title>
+	<link rel="stylesheet" href="/assets/a3_retail/css/a3_branch.css?v={{ asset_v }}">
+	<script src="/assets/a3_retail/js/a3_branch.js?v={{ asset_v }}" defer></script>
+	<script src="/assets/a3_retail/js/a3_settings.js?v={{ asset_v }}" defer></script>
+</head>
+<body class="pos-body">
+<div class="app">
+
+	{% include "a3_retail/www/retail/_sidebar.html" %}
+
+	<div class="main">
+		<header class="topbar">
+			<div class="topbar-branch topbar-title">
+				<h1>{{ _("Settings") }} <span class="chip">{{ me.branch }}</span></h1>
+				<p class="topbar-sub">{{ _("How this till prints, and what goes on the bill") }}</p>
+			</div>
+			<div class="topbar-right">
+				<a class="btn btn-quiet" href="/retail/dashboard">{{ _("Dashboard") }}</a>
+				<div class="who">
+					<div class="name">{{ me.employee_name }}</div>
+					<div class="role">{{ me.designation or "" }}</div>
+				</div>
+				<div class="avatar">{{ initials }}</div>
+				<a class="btn btn-quiet" href="/retail/logout">{{ _("Sign out") }}</a>
+			</div>
+		</header>
+
+		<main class="content">
+
+			<section class="svc-panel">
+				<div class="panel-head">
+					<h2>{{ _("Printing") }}</h2>
+				</div>
+				<div id="till-printing"></div>
+				<p class="panel-note">{{ _("This is about this one till. Another counter
+					at the same branch answers for itself.") }}</p>
+			</section>
+
+			<section class="svc-panel">
+				<div class="panel-head">
+					<h2>{{ _("What goes on the bill") }}</h2>
+					<div class="panel-actions">
+						<button class="btn btn-primary" id="save-bill">{{ _("Save") }}</button>
+					</div>
+				</div>
+				<div class="set-grid" id="bill-flags"></div>
+			</section>
+
+		</main>
+	</div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script>
+window.addEventListener("DOMContentLoaded", function () {
+	SETTINGS.start({ branch: {{ me.branch|tojson }} });
+});
+</script>
+</body>
+</html>

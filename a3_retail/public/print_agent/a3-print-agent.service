@@ -1,0 +1,25 @@
+[Unit]
+Description=A3 Retail till print helper
+Documentation=file:///opt/a3-print-agent/README.md
+After=network.target cups.service
+Wants=cups.service
+
+[Service]
+Type=simple
+# Runs as the till's own login, because CUPS queues and their defaults belong
+# to a user, not to the machine.
+User=%i
+ExecStart=/usr/bin/python3 /opt/a3-print-agent/a3_print_agent.py \
+    --origin https://CHANGE-ME.frappe.cloud
+Restart=always
+RestartSec=5
+# It needs nothing but CUPS and a temp file.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+
+[Install]
+WantedBy=default.target

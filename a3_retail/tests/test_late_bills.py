@@ -43,18 +43,43 @@ def _a_warehouse() -> str:
 	return frappe.db.get_value("Warehouse", {"company": company, "is_group": 0}, "name")
 
 
+def _a_plain_item_group() -> str:
+	"""An item group that carries no second-hand tax treatment."""
+	# The margin-scheme flag lives on the Item, not on the group — but the
+	# shop's used stock is grouped, so avoiding those groups is what keeps a
+	# fixture out of Rule 32(5).
+	for group in frappe.get_all("Item Group", filters={"is_group": 0}, pluck="name"):
+		plain = group.lower()
+		if "used" not in plain and "second" not in plain and "exchange" not in plain:
+			return group
+	return frappe.db.get_value("Item Group", {"is_group": 0}, "name")
+
+
 def _an_item(tag: str) -> str:
 	code = f"{PREFIX}-{tag}"
 	if frappe.db.exists("Item", code):
+		# A fixture left by an earlier run predates the used-device group and
+		# may be sitting in it. Put it right rather than skipping it, because
+		# the item cannot be deleted once stock has moved against it.
+		fix = {"item_group": _a_plain_item_group()}
+		if frappe.get_meta("Item").has_field("a3_is_margin_scheme"):
+			fix["a3_is_margin_scheme"] = 0
+		frappe.db.set_value("Item", code, fix, update_modified=False)
+		frappe.clear_document_cache("Item", code)
 		return code
 	doc = frappe.new_doc("Item")
 	doc.item_code = code
 	doc.item_name = code
-	doc.item_group = frappe.db.get_value("Item Group", {"is_group": 0}, "name")
+	# Not "whatever sorts first": a used-device group puts the item under the
+	# margin scheme, which refuses to bill anything with no purchase price on
+	# file. These fixtures are about stock dates, not Rule 32(5).
+	doc.item_group = _a_plain_item_group()
 	doc.stock_uom = "Nos"
 	doc.is_stock_item = 1
 	# India Compliance makes the HSN code mandatory on every item.
 	doc.gst_hsn_code = frappe.db.get_value("GST HSN Code", {}, "name")
+	if doc.meta.has_field("a3_is_margin_scheme"):
+		doc.a3_is_margin_scheme = 0
 	doc.flags.ignore_permissions = True
 	doc.flags.ignore_mandatory = True
 	doc.insert(ignore_permissions=True)
