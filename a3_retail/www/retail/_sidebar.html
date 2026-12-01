@@ -24,7 +24,7 @@
 	("emi", "EMI", "/retail/emi", "percent", "sales"),
 	("spares", "Spare Parts", "/retail/parts", "chip", "service"),
 	("accessories", "Accessories", "/retail/parts?kind=accessories", "plug", "sales"),
-	("settings", "Settings", "", "gear", ""),
+	("settings", "Settings", "/retail/settings", "gear", ""),
 ] -%}
 {%- set does_sales = me.does_sales if me is defined and me and me.does_sales is defined else true -%}
 {%- set does_service = me.does_service if me is defined and me and me.does_service is defined else true -%}

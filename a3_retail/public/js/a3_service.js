@@ -995,11 +995,48 @@ window.SVC = (function () {
 		$("done-modal").hidden = false;
 		setTrack(0);
 		say("Job card " + result.job_card + " is open.", "ok");
-		// The estimate is what the customer leaves with, so the printer dialog
-		// opens on its own rather than waiting to be asked. `printing stays
-		// manual` — this opens the dialog, it does not send anything to a
-		// printer by itself.
-		if (result.print_url) A3.printDoc(result.print_url);
+		bookingPapers(result);
+	}
+
+	/**
+	 * The slip and the device tag, both at once, the moment it is booked in.
+	 *
+	 * A repair bench needs two pieces of paper from one action and they go to
+	 * two different printers: the acknowledgement on the 80mm roll for the
+	 * customer, the sticker on the label printer for the handset, which is
+	 * about to go into a drawer with a dozen others. Waiting for somebody to
+	 * press two buttons is how a device ends up on the shelf untagged.
+	 *
+	 * Both are sent together rather than one after the other, so the sticker
+	 * is not held up by the roll. Where a till cannot print silently — no
+	 * helper, or no printer of that kind set up — this falls back to what the
+	 * screen has always done and opens the acknowledgement, so nobody is left
+	 * with nothing.
+	 */
+	async function bookingPapers(result) {
+		if (!result.print_url) return;
+		const parts = A3.printParts(result.print_url);
+		const [slip, tag] = await Promise.all([
+			A3.printSilently(
+				Object.assign({}, parts, { format: "Job Card Receipt (Thermal)" }),
+				"Thermal"),
+			result.label_url
+				? A3.printSilently(A3.printParts(result.label_url), "Label")
+				: Promise.resolve(false),
+		]);
+		// Whatever came out by itself needs no button; what did not is still
+		// offered, and pressing it opens the dialogue as it always has. A
+		// bench whose default printer is the sticker printer gets its tag
+		// automatically and keeps the slip and the A4 sheet a press away.
+		if (slip && $("done-thermal")) $("done-thermal").hidden = true;
+		if (tag && $("done-label")) $("done-label").hidden = true;
+
+		if (slip || tag) {
+			const got = [slip ? "slip" : "", tag ? "device tag" : ""].filter(Boolean);
+			$("done-note").textContent += " · printed the " + got.join(" and the ");
+			return;
+		}
+		A3.printDoc(result.print_url);
 	}
 
 	async function generateInvoice() {

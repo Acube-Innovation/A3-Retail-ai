@@ -1285,6 +1285,16 @@ window.POS = (function () {
 		$("print-thermal").onclick = () => A3.printDoc(
 			Object.assign({}, sheet, { format: "Retail Receipt (Thermal)" }));
 		$("done-modal").hidden = false;
+		// If this till has a thermal printer set to skip the dialogue, the
+		// slip is already printing by the time the card appears. If it has
+		// not, nothing happens here and the buttons above still work.
+		A3.printReceipt(result.invoice).then((printed) => {
+			if (!printed) return;
+			$("done-note").textContent += " · receipt printed";
+			// It is already in the customer's hand; the button would only
+			// print a second copy nobody asked for.
+			if ($("print-thermal")) $("print-thermal").hidden = true;
+		});
 		// The number is on the card above; the counter behind it is the next
 		// customer's, so a held or reopened bill must not carry over.
 		clearEditing();

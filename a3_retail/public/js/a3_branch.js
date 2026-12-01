@@ -986,7 +986,315 @@ window.A3 = (function () {
 	 * page. Printing from an iframe is same-origin, so no popup blocker is in
 	 * play and nothing has to be allowed first.
 	 */
+	/**
+	 * Send a document to a printer without asking, if this till can.
+	 *
+	 * Returns true only when the helper confirms it took the job. Every other
+	 * answer — no helper, no printer of that kind, no permission, a refused
+	 * job — returns false, and the caller opens the dialogue instead. A till
+	 * that has not been set up must behave exactly as it did before.
+	 */
+	const PRINT_AGENT = "http://127.0.0.1:9101";
+	let printersPromise = null;
+	// Once the helper has failed to answer, stop asking for the rest of this
+	// page's life. Without this, a till that has printers configured but no
+	// helper installed would wait for a timeout before every single bill —
+	// which is slower than the dialogue it was meant to replace.
+	let agentDown = false;
+
+	function myPrinters() {
+		// Asked once per page: the answer changes when somebody edits
+		// Settings, and they reload to see it anyway.
+		if (!printersPromise) {
+			printersPromise = call("a3_retail.api.settings.my_printers", {})
+				.then((out) => (out && out.printers) || [])
+				.catch(() => []);
+		}
+		return printersPromise;
+	}
+
+	function printerKind(parts) {
+		if (parts.kind) return parts.kind;
+		const format = String(parts.format || "");
+		if (/thermal|receipt/i.test(format)) return "Thermal";
+		if (/label|sticker|barcode/i.test(format)) return "Label";
+		return "A4";
+	}
+
+	/** Which computer this browser is on, as the helper reports it. */
+	let hostPromise = null;
+
+	function thisTill() {
+		if (!hostPromise) {
+			const stop = new AbortController();
+			setTimeout(() => stop.abort(), 2500);
+			hostPromise = fetch(PRINT_AGENT + "/ping",
+				{ mode: "cors", signal: stop.signal })
+				.then((res) => (res.ok ? res.json() : null))
+				.then((body) => (body && body.host) || "")
+				.catch(() => { agentDown = true; return ""; });
+		}
+		return hostPromise;
+	}
+
+	/**
+	 * Print a document on this branch's printer of a given kind, silently.
+	 *
+	 * Says which kind rather than guessing, so one document can go to one
+	 * printer and another to a second in the same breath — the repair bench
+	 * wants the slip on the roll and the device tag on the sticker printer
+	 * the moment a handset is booked in, and neither should wait for the
+	 * other or for anybody to press anything.
+	 *
+	 * False whenever it could not be done silently. The caller decides what
+	 * that means; this never opens a dialogue of its own.
+	 */
+	async function printSilently(parts, kind) {
+		const printer = await printerFor(kind);
+		if (printer) {
+			const data = await documentBytes(parts);
+			if (!data) return false;
+			return toAgent(printer, printer.send_raw ? "raw" : "doc", data,
+			               parts.name || "");
+		}
+		// No helper, but this till's default printer is of this very kind and
+		// Chrome here prints without asking — so the ordinary path is silent.
+		if (defaultKind() !== kind) return false;
+		printViaDialog(parts);
+		return true;
+	}
+
+	async function silentPrint(parts) {
+		return printSilently(parts, printerKind(parts));
+	}
+
+	/** The document as the printer should receive it, base64'd. */
+	async function documentBytes(parts) {
+		const query = new URLSearchParams({
+			doctype: parts.doctype || "", name: parts.name || "",
+			format: parts.format || "", no_letterhead: parts.letterhead
+				|| parts.no_letterhead || "0",
+		});
+		if (!parts.format) query.delete("format");
+
+		let bytes;
+		try {
+			const res = await fetch(
+				"/api/method/frappe.utils.print_format.download_pdf?" + query.toString(),
+				{ credentials: "same-origin" });
+			if (!res.ok) return "";
+			bytes = await res.arrayBuffer();
+		} catch (err) {
+			return "";
+		}
+		if (!bytes || !bytes.byteLength) return "";
+
+		let data = "";
+		const view = new Uint8Array(bytes);
+		for (let i = 0; i < view.length; i += 0x8000) {
+			data += String.fromCharCode.apply(null, view.subarray(i, i + 0x8000));
+		}
+		return btoa(data);
+	}
+
+	/** Hand bytes to the till's helper. True only if it took them. */
+	async function toAgent(printer, kind, data, title) {
+		const stop = new AbortController();
+		const timer = setTimeout(() => stop.abort(), 4000);
+		try {
+			const res = await fetch(PRINT_AGENT + "/print", {
+				method: "POST", mode: "cors", signal: stop.signal,
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					queue: printer.queue, kind: kind, title: title || "",
+					copies: printer.copies || 1, data: data,
+				}),
+			});
+			if (!res.ok) agentDown = res.status === 403;
+			return res.ok;
+		} catch (err) {
+			agentDown = true;
+			return false;
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
+	/** The printer of this kind this till should use, or nothing. */
+	async function printerFor(kind) {
+		if (agentDown) return null;
+		const printers = await myPrinters();
+		if (!printers.length) return null;
+		const host = await thisTill();
+		if (agentDown || !host) return null;
+		const fit = printers.filter(
+			(p) => p.printer_type === kind && (!p.till || p.till === host));
+		return fit.find((p) => p.is_default) || fit[0] || null;
+	}
+
+	/**
+	 * Print a submitted bill's thermal slip, if this till can do it silently.
+	 *
+	 * Called the moment a sale is finished, so the paper is coming out of the
+	 * printer while the counter is still saying the total. It never opens a
+	 * dialogue: a dialogue that appeared by itself after every sale would be
+	 * worse than no automatic printing at all, so when anything is missing —
+	 * no helper, no thermal printer set to skip the dialogue — this quietly
+	 * does nothing and the counter presses Print as before.
+	 *
+	 * The slip is the printer's own language rather than a PDF, which is why
+	 * it needs no driver. See `a3_retail.api.receipt`.
+	 */
+	async function printReceipt(invoice) {
+		if (!invoice) return false;
+		const printer = await printerFor("Thermal");
+		if (printer) {
+			let slip;
+			try {
+				slip = await call("a3_retail.api.receipt.thermal_bytes", { invoice });
+			} catch (err) {
+				return false;
+			}
+			if (slip && slip.data) {
+				return toAgent(printer, "raw", slip.data, invoice);
+			}
+			return false;
+		}
+		// No helper on this till. If Chrome here was started with
+		// --kiosk-printing then the ordinary print path is already silent —
+		// it goes straight to this machine's default printer — so the slip
+		// can still come out by itself. Only somebody who set that flag can
+		// say so, which is why it is a tick on this browser rather than a
+		// guess: wrong, it would pop a dialogue after every sale.
+		if (defaultKind() !== "Thermal") return false;
+		printViaDialog({ doctype: "Sales Invoice", name: invoice,
+		                 format: "Retail Receipt (Thermal)" });
+		return true;
+	}
+
+	/**
+	 * What this one till prints silently, and on what.
+	 *
+	 * Chrome started with --kiosk-printing sends every job to the machine's
+	 * default printer without asking. So the app never needs that printer's
+	 * name — only what kind of thing it is, which decides which document can
+	 * be printed silently here and which still needs a dialogue.
+	 *
+	 * Both answers live on the machine. How Chrome was started and which
+	 * printer Windows calls the default are facts about one computer, and the
+	 * server cannot know either.
+	 */
+	const KIOSK_KEY = "a3.kioskPrinting";
+	const KIND_KEY = "a3.defaultPrinterKind";
+
+	function kioskPrinting() {
+		return remembered(KIOSK_KEY) === "1";
+	}
+
+	function setKioskPrinting(on) {
+		return remember(KIOSK_KEY, on ? "1" : "0");
+	}
+
+	/** The kind of printer this till's default is: Thermal, Label or A4. */
+	function defaultKind() {
+		return kioskPrinting() ? (remembered(KIND_KEY) || "") : "";
+	}
+
+	function setDefaultKind(kind) {
+		return remember(KIND_KEY, kind || "");
+	}
+
+	function remembered(key) {
+		try {
+			return window.localStorage.getItem(key) || "";
+		} catch (err) {
+			return "";
+		}
+	}
+
+	function remember(key, value) {
+		try {
+			window.localStorage.setItem(key, value);
+			return true;
+		} catch (err) {
+			return false;
+		}
+	}
+
+	/** Can this till print a thing of this kind without anybody pressing anything? */
+	async function canPrintSilently(kind) {
+		if (await printerFor(kind)) return true;
+		return defaultKind() === kind;
+	}
+
+	/**
+	 * Print a tiny page, to prove whether this till prints silently.
+	 *
+	 * The one thing nobody can check by looking at a screen is whether
+	 * Chrome was started with the flag. So the till is asked to print
+	 * something a few lines long: if paper appears with no dialogue the
+	 * setup is done, and if a dialogue opens the flag is missing. It is
+	 * built here rather than fetched so it costs the server nothing and
+	 * works before any printer is configured.
+	 */
+	function printTestPage(where) {
+		const when = new Date().toLocaleString();
+		const html =
+			"<!doctype html><meta charset='utf-8'><title>A3 Retail</title>"
+			+ "<style>@page{margin:4mm}body{font:12px/1.45 -apple-system,"
+			+ "'Segoe UI',Roboto,sans-serif;margin:0}h1{font-size:15px;"
+			+ "margin:0 0 6px}p{margin:2px 0}hr{border:0;border-top:1px dashed"
+			+ " #999;margin:6px 0}</style>"
+			+ "<h1>A3 Retail — printer test</h1><hr>"
+			+ "<p>" + (where || "") + "</p><p>" + when + "</p><hr>"
+			+ "<p>If this came out on its own, this till prints silently and "
+			+ "the setup is finished.</p>"
+			+ "<p>If a print dialogue opened first, Chrome here was not started "
+			+ "with --kiosk-printing.</p>";
+		const frame = document.createElement("iframe");
+		frame.setAttribute("aria-hidden", "true");
+		frame.style.cssText =
+			"position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+		frame.srcdoc = html;
+		frame.addEventListener("load", function () {
+			try {
+				frame.contentWindow.focus();
+				frame.contentWindow.print();
+			} catch (err) {
+				/* nothing to do: the dialogue is the browser's business */
+			}
+			setTimeout(function () {
+				if (frame.parentNode) frame.parentNode.removeChild(frame);
+			}, 60000);
+		});
+		document.body.appendChild(frame);
+	}
+
 	function printDoc(options) {
+		const parts = typeof options === "string" ? printParts(options) : (options || {});
+		silentPrint(parts).then(function (done) {
+			if (done) return;
+			const only = defaultKind();
+			const wanted = printerKind(parts);
+			if (only && wanted !== only) {
+				// Kiosk printing has exactly one destination: whatever the
+				// machine calls its default printer. Pressing Print on an A4
+				// sheet at a till whose default is the sticker printer would
+				// put the sheet on the sticker roll and empty it. So it is
+				// opened instead, and the reason is said out loud.
+				toast("This till prints everything on its " + only.toLowerCase()
+					+ " printer, so the " + wanted + " copy has been opened "
+					+ "rather than printed. Print it from a till that has "
+					+ "an " + wanted + " printer, or set this one up with "
+					+ "the print helper.", "warn", "One printer on this till");
+				viewDoc(options);
+				return;
+			}
+			printViaDialog(options);
+		});
+	}
+
+	function printViaDialog(options) {
 		const src = printUrl(options) + "&trigger_print=1";
 		const frame = document.createElement("iframe");
 		frame.setAttribute("aria-hidden", "true");
@@ -1078,5 +1386,8 @@ window.A3 = (function () {
 		call, login, logout, money, shortTime, csrfToken, plain, toast,
 		mountBranchPicker, datePicker, mountDates, photoPicker, filterSheet,
 		fitNumbers, printDoc, viewDoc, printUrl, printParts, pincode,
+		printReceipt, printerFor, printSilently,
+		kioskPrinting, setKioskPrinting, defaultKind, setDefaultKind,
+		canPrintSilently, printTestPage,
 	};
 })();
