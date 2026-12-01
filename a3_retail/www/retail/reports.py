@@ -26,6 +26,8 @@ def get_context(context):
 	context.initials = _initials(context.me["employee_name"])
 	context.active = "reports"
 	context.report = frappe.form_dict.get("report") or ""
+	# A category opens on a page of its own, and that page can be linked to.
+	context.category = frappe.form_dict.get("category") or ""
 	context.csrf_token = frappe.sessions.get_csrf_token()
 	frappe.db.commit()
 	return context

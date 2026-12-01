@@ -97,6 +97,9 @@
 						{% set icon = "search" %}{% include "a3_retail/www/retail/_icons.html" %}
 						<input id="q" type="search" autocomplete="off" autofocus
 						       placeholder="{{ _('Search by name, IMEI, barcode or scan…') }}">
+						{#- Suggestions while typing. The grid below still shows every match;
+						    this is the short list for picking one without leaving the keys. -#}
+						<ul class="cust-results item-suggest" id="q-suggest" hidden></ul>
 					</div>
 					<label class="pos-toggle">
 						<input type="checkbox" id="in-stock" checked>
@@ -211,7 +214,7 @@
 						</select>
 					</div>
 					<div class="tr"><span>{{ _("Taxable Amount") }}</span><span id="taxable">₹0</span></div>
-					<div class="tr"><span>{{ _("GST") }} (<span id="gst-rate">18</span>%)</span>
+					<div class="tr"><span><span id="gst-label">{{ _("GST") }}</span> (<span id="gst-rate">18</span>%)</span>
 						<span id="gst">₹0</span></div>
 					<div class="tr tr-grand"><span>{{ _("Grand Total") }}</span>
 						<span id="grand">₹0</span></div>
@@ -367,6 +370,9 @@
 	<div class="modal-card">
 		<h3 id="list-title"></h3>
 		<p class="modal-note" id="list-note"></p>
+		<input class="list-search" id="list-search" type="search" autocomplete="off" hidden
+		       placeholder="{{ _('Search…') }}">
+		<p class="modal-note" id="list-empty" hidden>{{ _("Nothing matches that search.") }}</p>
 		<ul class="simple-list" id="list-body"></ul>
 		<div class="modal-actions"><button class="btn btn-quiet" data-close>{{ _("Close") }}</button></div>
 	</div>

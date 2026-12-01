@@ -43,16 +43,21 @@
 			</div>
 		</header>
 
-		<!-- ============================================== the catalogue -->
-		<main class="rep" id="catalogue">
-			<section class="ctiles rep-cats" id="cats"></section>
+		<!-- ============================================== the categories -->
+		{#- The front page is the categories and nothing else: one tap opens a
+		    category on a page of its own, with its search and its reports. -#}
+		<main class="rep rep-home" id="catalogue">
+			<section class="rep-cats" id="cats"></section>
+		</main>
+
+		<!-- ============================================== one category -->
+		<main class="rep rep-shelfpage" id="shelf" hidden>
+			<section class="rep-banner" id="shelf-head"></section>
 
 			<section class="svc-panel rep-filters">
 				<div class="filter-row rep-filter-row">
 					<label class="field wide"><span>{{ _("Search") }}</span>
-						<input id="q" autocomplete="off" placeholder="{{ _('Search reports…') }}"></label>
-					<label class="field"><span>{{ _("Category") }}</span>
-						<select id="category"><option value="all">{{ _("All categories") }}</option></select></label>
+						<input id="q" autocomplete="off" placeholder="{{ _('Search reports in this category…') }}"></label>
 					<label class="field"><span>{{ _("Show") }}</span>
 						<select id="scope">
 							<option value="all">{{ _("All reports") }}</option>
@@ -103,6 +108,7 @@ window.addEventListener("DOMContentLoaded", function () {
 		company: {{ company|tojson }},
 		who: {{ me.employee_name|tojson }},
 		report: {{ report|tojson }},
+		category: {{ category|tojson }},
 	});
 });
 </script>

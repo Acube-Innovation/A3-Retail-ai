@@ -110,11 +110,13 @@
 			<!-- ---------------------------------------------------- table -->
 			<section class="svc-panel bill-table-panel">
 				<div class="bill-table-wrap">
-					<table class="bill-table">
+					<table class="bill-table bkg-table">
 						<thead>
 							<tr>
-								{% for label in ["Booking No.", "Booked", "Customer", "Phone", "Device",
-								                 "IMEI", "Complaint", "Technician", "Promised",
+								{#- Phone rides under the customer and the IMEI under the device,
+								    so the whole row fits a screen without sliding sideways. -#}
+								{% for label in ["Booking No.", "Booked", "Customer", "Device",
+								                 "Complaint", "Technician", "Promised",
 								                 "Status", "Total", "Advance", "Balance",
 								                 "Payment", "Actions"] %}
 								<th>{{ _(label) }}</th>

@@ -223,6 +223,53 @@ a:hover { text-decoration: underline; }
 .tile.is-good .value { color: var(--success); }
 .tile.is-bad .value { color: var(--danger-dark); }
 
+/* Business overview — head office's first screen, in myBillBook's order:
+   three figures, the latest transactions, the week's sales. */
+.biz { margin-bottom: 18px; }
+.biz-head { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+	margin-bottom: 10px; }
+.biz-head h2 { margin: 0; font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+.biz-eye { border: 1px solid var(--line); background: var(--card); border-radius: 999px; cursor: pointer;
+	padding: 3px 10px; font: inherit; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.biz-eye:hover { color: var(--ink); border-color: var(--line-strong); }
+.biz-stamp { font-size: 12px; color: var(--muted); }
+.biz-stamp b { color: var(--ink); font-weight: 600; }
+.biz-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.biz-card { display: block; padding: 16px 18px; border-radius: var(--radius); border: 1px solid var(--line);
+	text-decoration: none; color: var(--ink); background: var(--card); }
+.biz-card span { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.biz-card b { font-size: clamp(20px, 1.9vw, 26px); font-weight: 800; letter-spacing: -.02em; }
+.biz-card.is-in { background: linear-gradient(100deg, #ecfbf1, var(--card) 70%); border-color: #cdebd8; }
+.biz-card.is-in span { color: #1c7f4c; }
+.biz-card.is-out { background: linear-gradient(100deg, #fdeeee, var(--card) 70%); border-color: #f3d3d3; }
+.biz-card.is-out span { color: #c0392b; }
+.biz-card.is-bank { background: linear-gradient(100deg, #eef4fb, var(--card) 70%); }
+.biz-card.is-bank span { color: var(--muted); }
+.biz-card:hover { box-shadow: var(--shadow-pop); }
+.biz-grid { display: grid; grid-template-columns: 1.15fr .85fr; gap: 16px; }
+.biz-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.biz-table th { text-align: left; padding: 9px 12px; font-size: 11px; font-weight: 700; letter-spacing: .04em;
+	text-transform: uppercase; color: var(--muted); background: #f6f8fa; border-bottom: 1px solid var(--line); }
+.biz-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.biz-table .num { text-align: right; white-space: nowrap; }
+.biz-table .empty { text-align: center; color: var(--muted); }
+.biz-all { display: block; text-align: center; padding: 11px 0 2px; font-size: 13px; font-weight: 600;
+	color: var(--sky-dark); text-decoration: none; }
+.biz-all:hover { text-decoration: underline; }
+.biz-sales .panel-head select { padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px;
+	font: inherit; font-size: 12.5px; background: var(--card); }
+.biz-sales .panel-head h2 span { font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.biz-chart { display: flex; align-items: flex-end; gap: 10px; height: 170px; padding: 6px 4px 0;
+	border-bottom: 1px solid var(--line); }
+.biz-bar { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end;
+	align-items: center; gap: 6px; min-width: 0; }
+.biz-bar i { display: block; width: 70%; max-width: 46px; border-radius: 6px 6px 0 0;
+	background: linear-gradient(180deg, #34c471, #a8e6c1); }
+.biz-bar span { font-size: 10.5px; color: var(--muted); white-space: nowrap; padding-bottom: 4px; }
+.biz-sums { display: flex; justify-content: space-between; gap: 16px; padding-top: 12px; }
+.biz-sums span { display: block; font-size: 11.5px; color: var(--muted); }
+.biz-sums b { font-size: 18px; font-weight: 800; }
+@media (max-width: 900px) { .biz-cards, .biz-grid { grid-template-columns: 1fr; } }
 .panels { display: grid; grid-template-columns: 1.15fr .85fr; gap: 16px; }
 .panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
 	box-shadow: var(--shadow-card); overflow: hidden; }
@@ -585,6 +632,16 @@ body.side-collapsed .side-nav a, body.side-collapsed .side-soon { justify-conten
 	padding: 8px 10px; border-radius: 6px; font-family: inherit; font-size: 13px; }
 .cust-results button:hover { background: #f1f5f9; }
 .cust-results small { display: block; color: var(--faint); font-size: 11.5px; }
+/* Item suggestions under the counter's search box. */
+.item-suggest { max-height: 340px; }
+.item-suggest button { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.item-suggest button.is-active { background: #f1f5f9; }
+.item-suggest .suggest-rate { flex: none; font-weight: 600; white-space: nowrap; }
+/* The search box a long list (item groups) can ask for. */
+.modal-card > .list-search { position: sticky; top: 0; z-index: 1; background: var(--card);
+	width: 100%; box-sizing: border-box; margin: 0 0 10px; padding: 10px 12px;
+	border: 1px solid var(--line); border-radius: var(--radius-sm); font-family: inherit; font-size: 14px; }
+.modal-card > .list-search:focus { outline: none; border-color: var(--sky); box-shadow: 0 0 0 3px rgba(41, 171, 226, .16); }
 .pos-cust-phone { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .input-icon { flex: 0 0 250px; display: flex; align-items: center; gap: 8px; background: var(--card);
 	border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 0 12px; }
@@ -827,6 +884,9 @@ input.is-locked { background: rgba(42, 51, 66, .04); color: var(--muted);
 	border: 1px solid var(--line-strong); border-radius: 9px; color: var(--ink);
 	cursor: pointer; text-overflow: ellipsis; }
 .split-line .input-rupee { flex: 1; width: auto; }
+/* On the purchase screen the forms of payment are the long ones — Bank Draft,
+   Wire Transfer — and there is no bank caption under the line to carry them. */
+#p-split-lines .split-line select { flex: 0 0 132px; width: 132px; }
 .split-drop { flex: 0 0 30px; height: 34px; border: 1px solid var(--line); border-radius: 9px;
 	background: var(--card); color: var(--muted); font-size: 17px; line-height: 1;
 	cursor: pointer; }
@@ -1531,14 +1591,77 @@ input.is-locked { background: rgba(42, 51, 66, .04); color: var(--muted);
    Reports (/branch/reports) — the catalogue and one report, on one page
    ========================================================================== */
 .rep { display: flex; flex-direction: column; gap: 16px; padding: 14px 20px 40px; }
-.rep-cats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.rep-cat { text-align: left; font-family: inherit; cursor: pointer; }
-.rep-cat:hover { border-color: var(--line-strong); }
-.rep-cat.is-active { border-color: var(--brand); background: #fffaf4; }
-.rep-cat .ctile-value { font-size: 18px; }
-.rep-cat-note { margin-top: 6px; font-size: 10.5px; color: var(--faint); line-height: 1.45; }
+/* --- Reports: three pages in one document ------------------------------
+   The front page is the categories and nothing else; a category and a
+   report each open on a page of their own. Each page has its own ground so
+   it is plain at a glance which one is showing. */
+body[data-rep-page="home"] .main { background:
+	radial-gradient(1100px 420px at 12% -8%, #e8f1ff 0%, transparent 62%),
+	radial-gradient(900px 380px at 96% 4%, #fff1df 0%, transparent 60%), #f5f7fb; }
+body[data-rep-page="category"] .main { background: linear-gradient(180deg, #eef3fa 0, #f7f9fc 260px); }
+
+.rep-cats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.rep-cat { position: relative; display: block; width: 100%; text-align: left; font-family: inherit;
+	cursor: pointer; padding: 16px 18px 15px; border: 1px solid var(--line); border-radius: 14px;
+	background: var(--card); overflow: hidden; color: var(--ink);
+	box-shadow: 0 1px 2px rgba(16, 27, 46, .04);
+	transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease; }
+/* A wash of the category's own colour from the corner, and a bar of it down
+   the left edge. */
+.rep-cat::before { content: ""; position: absolute; inset: 0; opacity: .9; pointer-events: none;
+	background: radial-gradient(260px 120px at 100% 0, var(--tone-soft), transparent 70%); }
+.rep-cat::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
+	background: var(--tone); }
+.rep-cat > span { position: relative; }
+.rep-cat:hover { transform: translateY(-2px); border-color: var(--tone);
+	box-shadow: 0 10px 24px rgba(16, 27, 46, .10); }
+.rep-cat:focus-visible { outline: 2px solid var(--tone); outline-offset: 2px; }
+/* One line: the icon and the name on the left, the count on the right —
+   and a rule under it. */
+.rep-cat-top { display: flex; align-items: center; gap: 10px; padding-bottom: 12px;
+	margin-bottom: 11px; border-bottom: 1px solid var(--line); }
+.rep-cat-name { flex: 1; min-width: 0; font-size: 15.5px; font-weight: 800; letter-spacing: -.01em;
+	white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rep-cat-count { flex: none; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.rep-cat-count b { font-size: 17px; font-weight: 800; color: var(--tone-ink, var(--ink)); margin-right: 3px; }
+.rep-cat-note { display: block; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.tone-sky { --tone: #2f80ed; --tone-soft: #e3efff; --tone-ink: #1f5fbf; }
+.tone-good { --tone: #27ae60; --tone-soft: #e2f6ea; --tone-ink: #1c7f4c; }
+.tone-warn { --tone: #f08a24; --tone-soft: #ffeeda; --tone-ink: #b8620f; }
+.tone-bad { --tone: #e05263; --tone-soft: #fde6e9; --tone-ink: #b83246; }
+
+/* The head of a category's own page: its colour, its name, and the way back. */
+.rep-banner { position: relative; border-radius: 14px; padding: 14px 18px 16px; overflow: hidden;
+	color: #fff; background: linear-gradient(110deg, var(--tone-ink), var(--tone));
+	box-shadow: 0 8px 22px rgba(16, 27, 46, .12); }
+.rep-banner::after { content: ""; position: absolute; right: -60px; top: -80px; width: 260px;
+	height: 260px; border-radius: 50%; background: rgba(255, 255, 255, .13); pointer-events: none; }
+.rep-banner-back { position: relative; z-index: 1; border: 1px solid rgba(255, 255, 255, .55);
+	background: rgba(255, 255, 255, .14); color: #fff; border-radius: 999px; cursor: pointer;
+	padding: 5px 12px; font: inherit; font-size: 12.5px; font-weight: 600; }
+.rep-banner-back:hover { background: rgba(255, 255, 255, .26); }
+.rep-banner-main { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px;
+	margin-top: 12px; }
+.rep-banner-main > div { flex: 1; min-width: 0; }
+.rep-banner-main h2 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -.02em; }
+.rep-banner-main p { margin: 2px 0 0; font-size: 12.5px; opacity: .92; }
+.rep-banner .ctile-ico { width: 40px; height: 40px; border-radius: 12px; background: #fff; flex: none; }
+.rep-banner .rep-cat-count { color: rgba(255, 255, 255, .9); }
+.rep-banner .rep-cat-count b { color: #fff; font-size: 24px; }
+
+/* A report's top bar carries Back, Print, Refresh and Export; with the
+   Dashboard link as well it ran off the right edge and took Sign out with it.
+   Dashboard is the first thing in the sidebar. */
+body[data-rep-page="report"] .topbar-right a[href="/retail/dashboard"] { display: none; }
+body[data-rep-page="report"] .topbar-right .who { display: none; }
+body[data-rep-page="report"] .topbar-title { min-width: 0; }
+body[data-rep-page="report"] .topbar-title h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* "View Report": the one thing on a card that is pressed. */
+.btn-view { background: #2563eb; border: 1px solid #2563eb; color: #fff; font-weight: 600; }
+.btn-view:hover { background: #1d4fd7; border-color: #1d4fd7; color: #fff; }
 .rep-filters { padding: 12px 14px; }
-.rep-filter-row { grid-template-columns: minmax(220px, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; }
+.rep-filter-row { grid-template-columns: minmax(220px, 2fr) minmax(0, 1fr) auto; align-items: end; }
 .rep-filter-actions { display: flex; gap: 8px; margin-top: 12px; }
 /* A filter that takes many values — brands — ticked from its own list. */
 .ms-list { max-height: 46vh; overflow-y: auto; border: 1px solid var(--line);
@@ -1550,6 +1673,12 @@ input.is-locked { background: rgba(42, 51, 66, .04); color: var(--muted);
 .ms-row input { width: 16px; height: 16px; margin: 0; accent-color: var(--brand); }
 
 .rep-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+/* A shelf heading — GST, Transaction, Item, Party — across the whole grid. */
+.rep-shelf { grid-column: 1 / -1; margin: 10px 0 -2px; font-size: 13px; font-weight: 700;
+	letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.rep-shelf:first-child { margin-top: 0; }
+.rep-shelf span { margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 11px;
+	background: #eef2f6; color: var(--muted); letter-spacing: 0; }
 .rep-card { position: relative; background: var(--card); border: 1px solid var(--line);
 	border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; }
 .rep-card:hover { border-color: var(--line-strong); box-shadow: var(--shadow-card); }
@@ -3073,6 +3202,50 @@ kbd { display: inline-block; min-width: 17px; padding: 1px 5px; margin: 0 1px;
 .w-count-scan { margin: 2px 0 10px; }
 .w-count-scan input { flex: 1 1 auto; }
 
+
+/* --- Reports on a phone --------------------------------------------------
+   One column throughout, buttons a thumb can find, and a table that scrolls
+   inside its own panel instead of pushing the page sideways. */
+@media (max-width: 1050px) {
+	.rep-cats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	/* Other pages fold their filters away behind a button at this width.
+	   These pages have no such button, so the search and a report's own
+	   filters stayed folded away for good — on a phone a report could be
+	   run but not narrowed. Here they are simply always shown. */
+	.rep .filter-row { display: grid; }
+	#rep-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+	.rep { padding: 12px; }
+	.rep-cats, .rep-list, .rep-shelfpage .rep-filter-row { grid-template-columns: 1fr; gap: 10px; }
+	.rep-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.rep-cat { padding: 14px 14px 13px; }
+	.rep-cat-name { font-size: 15px; }
+	.rep-banner { padding: 12px 14px 14px; }
+	.rep-banner-main h2 { font-size: 18px; }
+	.rep-banner .rep-cat-count b { font-size: 20px; }
+	.rep-card-foot .btn { margin-left: 0; width: 100%; padding: 10px; }
+	.rep-card-foot .rep-when { margin-left: auto; }
+	.rep-head { flex-direction: column; gap: 12px; }
+	.rep-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+	#rep-filters { grid-template-columns: 1fr 1fr; gap: 8px; }
+	.rep-filter-actions .btn { flex: 1; padding: 10px; }
+	.bill-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+	.rep-table { min-width: 560px; }
+	/* The top bar on the reports pages: the title on its own line, and only
+	   the buttons that matter on a phone under it. */
+	body[data-rep-page] .topbar { flex-wrap: wrap; gap: 8px; height: auto; padding: 10px 12px; }
+	body[data-rep-page] .topbar-title { flex: 1 1 100%; min-width: 0; }
+	body[data-rep-page] .topbar-title h1 { font-size: 18px; white-space: normal; }
+	body[data-rep-page] .topbar-right { flex: 1 1 100%; flex-wrap: wrap; gap: 6px; justify-content: flex-start; }
+	body[data-rep-page] .topbar-right .who, body[data-rep-page] .topbar-right .avatar,
+	body[data-rep-page] .topbar-right a[href="/retail/logout"],
+	body[data-rep-page] .topbar-right a[href="/retail/dashboard"] { display: none; }
+	body[data-rep-page] .topbar-right .btn { padding: 8px 10px; font-size: 12.5px; }
+}
+@media (max-width: 420px) {
+	#rep-filters { grid-template-columns: 1fr; }
+}
 /* Settings — the bill flags.
 
    A filter row packs its children into one line, which is right for filters
@@ -3138,16 +3311,33 @@ kbd { display: inline-block; min-width: 17px; padding: 1px 5px; margin: 0 1px;
 /* ---- the strip of facts, and the action cluster beside it ---- */
 .bk-hero { background: var(--card); border-radius: var(--radius);
            box-shadow: var(--shadow-card);
-           border: 1px solid var(--line); padding: 14px 18px; display: grid;
-           grid-template-columns: 1fr auto; gap: 14px; align-items: start; }
+           border: 1px solid var(--line); padding: 12px 18px; display: grid;
+           grid-template-columns: 1fr auto; gap: 14px; align-items: center; }
 .bk-idline { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
 .bk-no { font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
-.bk-facts { display: flex; gap: 22px; margin-top: 8px; flex-wrap: wrap; }
+/* A status is the first thing read on this screen and was the smallest thing
+   on it. */
+.bk-idline .pill { font-size: 14px; padding: 3px 11px; }
+
+/* ---- the facts, their own box ---- */
+.bk-factbox { background: var(--card); border-radius: var(--radius);
+              box-shadow: var(--shadow-card); border: 1px solid var(--line);
+              padding: 13px 18px; margin-top: 12px; display: grid; gap: 10px 26px;
+              grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.bk-fact { min-width: 0; }
 .bk-fact b { display: block; font-size: 10.5px; font-weight: 600; color: var(--faint);
              text-transform: uppercase; letter-spacing: .05em; }
-.bk-fact span { font-size: 14px; font-weight: 600; }
-.bk-fact small { color: var(--muted); font-weight: 500; }
+.bk-fact > span { display: block; font-size: 14px; font-weight: 600;
+                  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-fact small { display: block; font-size: 12.5px; color: var(--muted);
+                 font-weight: 500; margin-top: 1px; overflow: hidden;
+                 text-overflow: ellipsis; white-space: nowrap; }
+/* A missing detail keeps the row the same height, so the five columns stay
+   on one baseline whichever of them happens to be blank. */
+.bk-fact small.is-blank { color: var(--line-strong); }
+.bk-fact span small { display: inline; font-size: 12.5px; }
 .bk-due { color: var(--danger-dark); }
+.bk-good { color: var(--success); }
 
 .bk-acts { display: flex; gap: 8px; align-items: flex-start; }
 /* The one filled button on the screen, so the next action is never hunted for. */
@@ -3169,17 +3359,28 @@ kbd { display: inline-block; min-width: 17px; padding: 1px 5px; margin: 0 1px;
            box-shadow: var(--shadow-pop); border: 1px solid var(--line);
            padding: 6px; display: grid; gap: 2px; }
 .bk-menu-right { left: auto; right: 0; }
-.bk-mi { display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
-         width: 100%; text-align: left; background: none; border: 0;
-         border-radius: var(--radius-sm); padding: 8px 10px; cursor: pointer;
-         font: 500 13.5px var(--sans); color: var(--ink); text-decoration: none; }
-.bk-mi:hover { background: var(--surface); }
-.bk-mi b { font-weight: 600; }
-.bk-mi span { flex: 1 0 100%; font-size: 12px; color: var(--muted); }
-.bk-mi .ico { width: 15px; height: 15px; flex: none; }
+/* Each item is a thing that happens to the repair, so it is drawn as
+   something you press: a bordered row with the action on top and what it
+   does underneath. Flat text rows read as a list to be scanned, not a set of
+   buttons to be chosen between. */
+.bk-menu { min-width: 300px; padding: 8px; gap: 6px; }
+.bk-mi { display: grid; grid-template-columns: auto 1fr; gap: 2px 9px;
+         width: 100%; text-align: left; background: var(--card);
+         border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+         padding: 9px 12px; cursor: pointer; font: 500 13.5px var(--sans);
+         color: var(--ink); text-decoration: none; }
+.bk-mi:hover { border-color: var(--brand); background: #fffaf3;
+               box-shadow: 0 2px 10px -4px rgba(247, 148, 30, .5); }
+.bk-mi b { font-weight: 600; grid-column: 2; }
+.bk-mi span { grid-column: 2; font-size: 12px; color: var(--muted); }
+.bk-mi .ico { width: 15px; height: 15px; flex: none; grid-row: 1 / span 2;
+              align-self: center; color: var(--brand); }
+.bk-mi > .ico + b { grid-column: 2; }
 /* Undoing something is never the same weight as doing it. */
+.bk-mi-bad { border-color: rgba(239, 68, 68, .35); }
 .bk-mi-bad b { color: var(--danger-dark); }
-.bk-mi-bad:hover { background: var(--danger-soft); }
+.bk-mi-bad:hover { border-color: var(--danger); background: var(--danger-soft);
+                   box-shadow: 0 2px 10px -4px rgba(239, 68, 68, .5); }
 
 /* ---- the stepper, one line ---- */
 .bk-track { background: var(--card); border-radius: var(--radius);
@@ -3232,7 +3433,6 @@ kbd { display: inline-block; min-width: 17px; padding: 1px 5px; margin: 0 1px;
 .bk-card select { width: 100%; }
 
 /* ---- the paper record, folded ---- */
-.bk-fold { margin-top: 14px; }
 .bk-fold > summary { cursor: pointer; list-style: none; background: var(--card);
                      border-radius: var(--radius); box-shadow: var(--shadow-card);
                      border: 1px solid var(--line);
@@ -3242,10 +3442,224 @@ kbd { display: inline-block; min-width: 17px; padding: 1px 5px; margin: 0 1px;
 .bk-fold > summary::before { content: "▸"; color: var(--brand); font-size: 12px; }
 .bk-fold[open] > summary::before { content: "▾"; }
 .bk-fold > summary small { color: var(--faint); font-weight: 500; font-size: 12.5px; }
-.bk-fold[open] > summary { margin-bottom: 14px; }
 
 @media (max-width: 1000px) {
 	.bk-hero { grid-template-columns: 1fr; }
+	.bk-factbox { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.bk-cols { grid-template-columns: 1fr; }
 	.bk-rail { overflow-x: auto; }
 }
+
+/* ---- Parts and work: the table a technician actually reads ----
+   It was the quietest thing on a screen about what a repair costs: a grey
+   heading, grey rules a shade off the background, and the running total set
+   as a footnote. Each of those is turned up here. */
+.bk-card .wb-lines-head h3, .stage-lines .wb-lines-head h3 { font-size: 15px; color: var(--ink);
+                             text-transform: none; letter-spacing: 0; }
+/* The figure that answers "what is this repair costing" gets to look like one. */
+.bk-card .wb-sum, .stage-lines .wb-sum { display: flex; gap: 8px; align-items: center; color: inherit;
+                   font-size: 12.5px; }
+.bk-card .wb-sum span, .stage-lines .wb-sum span { background: var(--sky); color: #fff; border-radius: var(--radius-sm);
+                        padding: 4px 11px; white-space: nowrap; font-weight: 500; }
+.bk-card .wb-sum b, .stage-lines .wb-sum b { font-weight: 700; font-size: 13.5px; margin-left: 4px;
+                     font-variant-numeric: tabular-nums; }
+.bk-card .wb-sum.is-empty, .stage-lines .wb-sum.is-empty { color: var(--faint); }
+
+/* A header row that is plainly a header row. */
+.bk-card .wb-table th, .stage-lines .wb-table th { background: #fff4e6; color: var(--brand-dark);
+                        border-bottom: 1px solid rgba(247, 148, 30, .45); }
+/* Rules dark enough to tell one row from the next across a wide table. */
+.bk-card .wb-table, .stage-lines .wb-table { border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+                     overflow: hidden; font-size: 13px; }
+.bk-card .wb-table td, .stage-lines .wb-table td { border-bottom: 1px solid var(--line-strong); }
+.bk-card .wb-table tbody tr:last-child td, .stage-lines .wb-table tbody tr:last-child td { border-bottom: 0; }
+.bk-card .wb-table tbody tr:hover td, .stage-lines .wb-table tbody tr:hover td { background: #fcfdff; }
+
+/* ---- adding a line: two ways in, side by side ---- */
+.wb-add-label { font-size: 10.5px; font-weight: 600; color: var(--faint);
+                text-transform: uppercase; letter-spacing: .05em; margin: 0 0 6px; }
+.wb-add-row { display: grid; grid-template-columns: 60% 40%; gap: 10px;
+              align-items: center; }
+/* A dashed box with a grey placeholder read as a disabled field rather than
+   a search. Solid border, a magnifier, and a label above it. */
+.wb-add .wb-add-row input { border-style: solid; border-color: var(--line-strong);
+                    background: #fff url("data:image/svg+xml;charset=utf-8,\
+%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' \
+stroke='%235b6472' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' \
+cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 10px 50%;
+                    background-size: 15px; padding-left: 32px; }
+.wb-add-row input::-webkit-search-cancel-button { cursor: pointer; }
+.wb-newline { background: var(--sky); color: #fff; border: 0; font-size: 12.5px;
+              font-weight: 600; padding: 8px 12px; border-radius: var(--radius-sm);
+              white-space: nowrap; text-align: center; cursor: pointer; }
+.wb-newline:hover { background: var(--sky-dark); }
+
+@media (max-width: 720px) {
+	.wb-add-row { grid-template-columns: 1fr; }
+	.bk-card .wb-sum { flex-wrap: wrap; }
+}
+
+/* ---- The full record, as a page of its own ----
+   Folded open in place it pushed the working screen down and still had to be
+   scrolled. Read in one dark-backed sheet instead, three parties across the
+   top and the three histories across the foot, it fits a screen and needs no
+   scrolling at all. */
+.bk-recordbtn { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+                width: 100%; text-align: left; cursor: pointer; margin-top: 14px;
+                background: var(--card); border: 1px solid var(--line);
+                border-radius: var(--radius); box-shadow: var(--shadow-card);
+                padding: 12px 18px; font: 600 14px var(--sans); color: var(--ink); }
+.bk-recordbtn::before { content: "▸"; color: var(--brand); font-size: 12px; }
+.bk-recordbtn:hover { border-color: var(--brand); }
+.bk-recordbtn small { color: var(--faint); font-weight: 500; font-size: 12.5px; }
+
+/* Black, because what is behind it should stop competing for the eye. */
+.bk-record { background: rgba(0, 0, 0, .86); padding: 0; }
+.bk-record-card { max-width: 80vw; width: 80vw; height: 92vh; max-height: 92vh;
+                  border-radius: var(--radius); padding: 0; display: flex;
+                  flex-direction: column; overflow: hidden; }
+.bk-record-head { flex: none; display: flex; align-items: center; gap: 12px;
+                  padding: 12px 20px; border-bottom: 1px solid var(--line); }
+.bk-record-head h3 { margin: 0; font-size: 15px; }
+/* The one way out of a sheet that covers the screen, so it is the colour the
+   eye already goes to on this app rather than a grey square. */
+.bk-record-head .modal-x { margin-left: auto; background: var(--brand); color: #fff;
+                           font-size: 18px; line-height: 1; padding: 6px 12px; }
+.bk-record-head .modal-x:hover { background: var(--brand-dark); color: #fff; }
+.bk-record-body { flex: 1; min-height: 0; overflow: auto; padding: 14px 20px; }
+
+/* Three parties across, not two: the screen is wide and the sheet was not. */
+.bk-record-body .inv-parties { grid-template-columns: repeat(3, minmax(0, 1fr));
+                               padding: 12px 0; }
+/* Money, hand-over and the history read side by side rather than stacked. */
+.bk-record-body .inv-side { display: grid; gap: 14px; position: static;
+                            grid-template-columns: repeat(3, minmax(0, 1fr));
+                            max-height: none; overflow: visible; margin-top: 14px; }
+.bk-record-body .inv-side > * { min-width: 0; }
+/* Only the history can run long, so only the history scrolls. */
+.bk-record-body .inv-side .bkg-timeline { max-height: 240px; overflow-y: auto; }
+.bk-record-body .inv-sheet { padding: 0; box-shadow: none; border: 0; }
+
+@media (max-width: 1100px) {
+	.bk-record-card { width: 96vw; max-width: 96vw; }
+	.bk-record-body .inv-parties,
+	.bk-record-body .inv-side { grid-template-columns: 1fr; }
+}
+/* The sheet's own letterhead is for paper. On screen the dialogue's title bar
+   already says which booking this is, so it only costs height. */
+.bk-record-body .inv-head { display: none; }
+.bk-record-body .inv-parties { padding: 0 0 12px; }
+.bk-record-body .inv-party { padding: 11px 12px; }
+/* The notes read across rather than down a narrow column beside the totals. */
+.bk-record-body .inv-bottom { gap: 12px; }
+.bk-record-body .inv-notes { display: grid; align-content: start; gap: 12px;
+                             grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bk-record-body .inv-notes > * { margin: 0; }
+/* A repair with twenty parts will always be taller than a screen. When that
+   happens the table scrolls inside itself, so the three parties stay at the
+   top and the three histories stay at the foot where they can be found. */
+.bk-record-body .inv-items-wrap,
+.bk-record-body .inv-table-wrap { max-height: 32vh; overflow-y: auto; }
+.bk-record-body .inv-side { margin-top: 12px; }
+
+/* ---- The step dialogue ----
+   Who did it and when it happened are two facts about the step, so they read
+   as one row. Each carries its own icon, because a bare select and a bare date
+   box look alike and the labels are read last. */
+#stage-modal .modal-card { max-width: 55vw; width: 55vw; }
+.stage-top { display: grid; grid-template-columns: 1fr 1fr; gap: 14px;
+             margin-bottom: 14px; }
+.stage-top .field { margin: 0; }
+.field-icon { position: relative; display: block; }
+.field-icon::before { content: ""; position: absolute; left: 11px; top: 50%;
+                      width: 16px; height: 16px; transform: translateY(-50%);
+                      background-repeat: no-repeat; background-position: center;
+                      background-size: contain; pointer-events: none; z-index: 1; }
+/* The datepicker swaps the input for a button of its own, so the padding is
+   put on whatever ends up in the box rather than on the input alone. */
+.field-icon > select,
+.field-icon > input,
+.field-icon > .dp-face { padding-left: 36px; }
+.stage-who .field-icon::before { background-image: url("data:image/svg+xml;charset=utf-8,\
+%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235b6472'\
+ stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 21v-2a4 4 0\
+ 0 0-4-4H8a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='12' cy='7' r='4'/%3E%3C/svg%3E"); }
+.stage-when .field-icon::before { background-image: url("data:image/svg+xml;charset=utf-8,\
+%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235b6472'\
+ stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18'\
+ height='16' rx='2'/%3E%3Cpath d='M16 3v4M8 3v4M3 11h18'/%3E%3C/svg%3E"); }
+
+@media (max-width: 900px) {
+	#stage-modal .modal-card { max-width: 100%; width: 100%; }
+	.stage-top { grid-template-columns: 1fr; }
+}
+/* Nine rows of arithmetic set for paper is the tallest thing in the dialogue.
+   On screen it can sit tighter without becoming harder to read, and that is
+   what buys the sheet its last eighty pixels. */
+.bk-record-body .inv-bottom { grid-template-columns: minmax(0, 1fr) 270px; gap: 14px; }
+.bk-record-body .inv-totals { padding: 10px 12px; }
+.bk-record-body .inv-totals .tr { padding: 3px 0; font-size: 12.5px; }
+.bk-record-body .inv-totals .tr-grand { margin-top: 5px; padding-top: 8px; }
+.bk-record-body .inv-totals .tr-grand span:last-child { font-size: 17px; }
+.bk-record-body .inv-totals .tr-balance { margin-top: 4px; padding-top: 7px; }
+
+/* ---- Quick repair: the other steps, ticked ----
+   Rounded boxes rather than a plain checkbox list, so each one reads as a
+   thing that will happen to the repair. The order they are shown in is the
+   order they will be recorded in. */
+.stage-also { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px;
+              display: grid; gap: 8px; }
+.stage-also-head { font-size: 10.5px; font-weight: 600; color: var(--faint);
+                   text-transform: uppercase; letter-spacing: .05em; }
+.stage-tick { display: grid; grid-template-columns: auto 1fr; gap: 10px;
+              align-items: start; border: 1px solid var(--line-strong);
+              border-radius: var(--radius-sm); padding: 10px 12px; cursor: pointer; }
+.stage-tick:hover { border-color: var(--brand); background: #fffaf3; }
+.stage-tick input { margin-top: 2px; width: 16px; height: 16px; flex: none;
+                    accent-color: var(--brand); }
+.stage-tick b { display: block; font-weight: 600; font-size: 13.5px; }
+.stage-tick small { display: block; font-size: 12px; color: var(--muted); }
+.stage-tick:has(input:checked) { border-color: var(--brand); background: #fff7ed; }
+/* The ones that stop or end a repair are never the same weight as the ones
+   that move it along. */
+.stage-tick.is-why b { color: var(--danger-dark); }
+.stage-tick.is-why { border-color: rgba(239, 68, 68, .3); }
+.stage-tick.is-why:hover,
+.stage-tick.is-why:has(input:checked) { border-color: var(--danger);
+                                        background: var(--danger-soft); }
+.stage-also-note { margin: 2px 0 0; font-size: 12.5px; color: var(--warn);
+                   background: var(--warn-soft); border-radius: var(--radius-sm);
+                   padding: 8px 11px; }
+
+/* ---- Service bookings: a row that fits the screen ----
+   Fifteen columns slid sideways on every screen in the shop. Three of them
+   were a second fact about a column already there — the phone about the
+   customer, the IMEI about the device, the category about the complaint — so
+   each drops under its own heading and the table loses two columns outright. */
+.bkg-table .stack b,
+.bkg-table .stack { line-height: 1.3; }
+.bkg-table .stack small { display: block; font-size: 11.5px; color: var(--muted);
+                          font-weight: 500; margin-top: 1px; white-space: nowrap;
+                          overflow: hidden; text-overflow: ellipsis; }
+.bkg-table .stack b { display: block; font-weight: 600; }
+/* The complaint is the one free-text column, so it is the one that gives
+   way: the full text is on the row's title and on the booking itself. */
+.bkg-table .cell-clip { max-width: 150px; }
+/* Status is a word in a pill; it does not need room for a sentence. */
+.bkg-table th:nth-child(8), .bkg-table td:nth-child(8) { max-width: 108px; }
+.bkg-table .bill-actions { white-space: nowrap; }
+.bkg-table .bill-actions .icon-btn { padding: 4px 5px; }
+.bkg-table .cell-clip small { white-space: nowrap; }
+
+/* Where it still will not fit — a small laptop, a tablet — the booking number
+   and the buttons stay put while the middle slides, so a row is never left
+   without a name at one end or a way to act on it at the other. */
+.bkg-table th:first-child, .bkg-table td:first-child { position: sticky; left: 0; z-index: 2; }
+.bkg-table th:last-child, .bkg-table td:last-child { position: sticky; right: 0; z-index: 2; }
+.bkg-table td:first-child, .bkg-table td:last-child { background: var(--card); }
+.bkg-table tr.is-late td:first-child, .bkg-table tr.is-late td:last-child { background: #fffaf3; }
+.bkg-table tbody tr:hover td:first-child,
+.bkg-table tbody tr:hover td:last-child { background: #fcfdff; }
+.bkg-table th:first-child, .bkg-table th:last-child { background: #fff4e6; z-index: 3; }
+.bkg-table td:first-child { box-shadow: 1px 0 0 var(--line); }
+.bkg-table td:last-child { box-shadow: -1px 0 0 var(--line); }

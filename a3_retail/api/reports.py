@@ -107,7 +107,17 @@ DESCRIPTIONS = {
 }
 
 
+def _book():
+	"""The myBillBook-shaped reports: their own four shelves, ahead of ours."""
+	from a3_retail.utils import book_reports
+
+	return book_reports
+
+
 def _category_of(name: str, module: str) -> str:
+	spec = _book().REPORTS.get(name)
+	if spec:
+		return spec["section"]
 	lowered = name.lower()
 	for key, _label, _desc, _icon, modules, words in CATEGORIES:
 		if module in modules:
@@ -147,6 +157,7 @@ def catalogue() -> dict:
 		reports.append({
 			"name": row.name,
 			"description": DESCRIPTIONS.get(row.name)
+			or (_book().REPORTS.get(row.name) or {}).get("description")
 			or _("Built from {0} records.").format(_(row.ref_doctype or "the ledger")),
 			"category": category,
 			"module": row.module,
@@ -159,11 +170,18 @@ def catalogue() -> dict:
 	for report in reports:
 		counts[report["category"]] = counts.get(report["category"], 0) + 1
 
+	# The four shelves the shop knows from myBillBook come first, in its
+	# order; the shop's own categories follow.
+	shelves = [(key, label, description, icon)
+	           for key, label, description, icon in _book().SECTIONS]
+	shelves += [(key, label, description, icon)
+	            for key, label, description, icon, _modules, _words in CATEGORIES]
+
 	return {
 		"categories": [
 			{"key": key, "label": label, "description": description, "icon": icon,
 			 "count": counts.get(key, 0)}
-			for key, label, description, icon, _modules, _words in CATEGORIES
+			for key, label, description, icon in shelves
 		],
 		"reports": reports,
 		"favourites": favourites,
@@ -234,7 +252,8 @@ def definition(report: str) -> dict:
 			row["choices"] = _choices(doc, row)
 	return {
 		"name": doc.name,
-		"description": DESCRIPTIONS.get(doc.name) or "",
+		"description": DESCRIPTIONS.get(doc.name)
+		or (_book().REPORTS.get(doc.name) or {}).get("description") or "",
 		"category": _category_of(doc.name, doc.module),
 		"ref_doctype": doc.ref_doctype,
 		"report_type": doc.report_type,
@@ -333,6 +352,10 @@ def _default_for(fieldname: str, block: str, fields: dict | None = None,
 	dropped, so a report that opens on a chosen purpose or a ticked box came up
 	blank and the page disagreed with what the report actually did.
 	"""
+	if "week_start" in block:
+		from frappe.utils import get_first_day_of_week
+
+		return str(get_first_day_of_week(nowdate()))
 	if "add_months" in block:
 		return add_months(nowdate(), -1)
 	if "get_today" in block:

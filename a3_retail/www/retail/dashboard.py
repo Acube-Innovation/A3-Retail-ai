@@ -30,6 +30,11 @@ def get_context(context):
 	context.greeting = _greeting()
 	context.initials = _initials(context.me["employee_name"])
 	context.active = "dashboard"
+	# Head office opens on the whole business, as it did in myBillBook; a
+	# counter opens on its own branch, as before.
+	from a3_retail.api.dashboard import business_overview, may_see_business_overview
+
+	context.overview = business_overview() if may_see_business_overview() else None
 	context.stamp = data["as_of"][11:16]
 	context.csrf_token = frappe.sessions.get_csrf_token()
 	frappe.db.commit()

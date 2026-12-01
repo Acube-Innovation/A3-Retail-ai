@@ -440,14 +440,25 @@ window.A3 = (function () {
 		const now = new Date();
 		const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
 		const sunday = d - now.getDay();
+		// Quarters and the fiscal year run April to March, as the books do.
+		const quarter = Math.floor(m / 3) * 3;
+		const fiscal = m >= 3 ? y : y - 1;
+		// The same spans, in the same order, as the date box in myBillBook —
+		// the shop has asked for its figures by these names for years.
 		return [
-			["This Month", new Date(y, m, 1), new Date(y, m + 1, 0)],
-			["Previous Month", new Date(y, m - 1, 1), new Date(y, m, 0)],
-			["This Week", new Date(y, m, sunday), new Date(y, m, sunday + 6)],
-			["Previous Week", new Date(y, m, sunday - 7), new Date(y, m, sunday - 1)],
 			["Today", new Date(y, m, d), new Date(y, m, d)],
 			["Yesterday", new Date(y, m, d - 1), new Date(y, m, d - 1)],
-			["This Month till date", new Date(y, m, 1), new Date(y, m, d)],
+			["This Week", new Date(y, m, sunday), new Date(y, m, sunday + 6)],
+			["Last Week", new Date(y, m, sunday - 7), new Date(y, m, sunday - 1)],
+			["Last 7 Days", new Date(y, m, d - 6), new Date(y, m, d)],
+			["This Month", new Date(y, m, 1), new Date(y, m + 1, 0)],
+			["Previous Month", new Date(y, m - 1, 1), new Date(y, m, 0)],
+			["Last 30 Days", new Date(y, m, d - 29), new Date(y, m, d)],
+			["This Quarter", new Date(y, quarter, 1), new Date(y, quarter + 3, 0)],
+			["Previous Quarter", new Date(y, quarter - 3, 1), new Date(y, quarter, 0)],
+			["Current Fiscal Year", new Date(fiscal, 3, 1), new Date(fiscal + 1, 2, 31)],
+			["Previous Fiscal Year", new Date(fiscal - 1, 3, 1), new Date(fiscal, 2, 31)],
+			["Last 365 Days", new Date(y, m, d - 364), new Date(y, m, d)],
 		];
 	}
 

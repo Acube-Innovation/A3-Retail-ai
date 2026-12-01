@@ -155,11 +155,29 @@
 							<span id="p-total">₹0.00</span></div>
 					</div>
 
-					<div class="field"><label for="paid">{{ _("Paid now") }}</label>
-						<input id="paid" type="number" min="0" step="0.01" placeholder="0.00"></div>
-					<div class="field"><label for="p-mode">{{ _("Paid by") }}</label>
-						<select id="p-mode"></select></div>
-					<p class="muted">{{ _("Leave Paid now empty to put it on the supplier's account.") }}</p>
+					{#- One payment, or several: a rep is often paid part in cash and
+					    the rest by transfer. The same switch as the sales counter. -#}
+					<button class="split-toggle" id="p-split-toggle" type="button" aria-pressed="false">
+						{{ _("Split payment") }}</button>
+
+					<div id="p-pay-single">
+						<div class="field"><label for="paid">{{ _("Paid now") }}</label>
+							<input id="paid" type="number" min="0" step="0.01" placeholder="0.00"></div>
+						<div class="field"><label for="p-mode">{{ _("Paid by") }}</label>
+							<select id="p-mode"></select></div>
+					</div>
+
+					<div id="p-pay-split" hidden>
+						<div class="split-lines" id="p-split-lines"></div>
+						<button class="btn btn-quiet btn-block" id="p-split-add" type="button">
+							+ {{ _("Add another payment") }}</button>
+						<div class="split-tally" id="p-split-tally">
+							<div><span>{{ _("Paid now") }}</span><b id="p-split-entered">₹0.00</b></div>
+							<div><span id="p-split-gap-label">{{ _("On the supplier's account") }}</span>
+							     <b id="p-split-gap">₹0.00</b></div>
+						</div>
+					</div>
+					<p class="muted">{{ _("Whatever is not paid now goes on the supplier's account.") }}</p>
 
 					<div class="field"><label for="p-notes">{{ _("Note (optional)") }}</label>
 						<input id="p-notes" type="text" maxlength="200"></div>

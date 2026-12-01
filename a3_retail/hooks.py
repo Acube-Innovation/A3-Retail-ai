@@ -147,6 +147,8 @@ doc_events = {
 	"Customer": {
 		"validate": "a3_retail.api.customer.validate_customer",
 	},
+	# Filing an item under USED MOBILE is what puts it under the margin scheme.
+	"Item": {"validate": "a3_retail.utils.used.mark_used_item"},
 	# Branch stamping for the accounting dimension (scope 1.1, 11.1).
 	"Sales Invoice": {
 		"before_naming": "a3_retail.utils.mbb_series.apply",

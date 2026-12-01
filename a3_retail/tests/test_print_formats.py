@@ -276,7 +276,7 @@ class TestRendering(FrappeTestCase):
 			self.skipTest("no invoice seeded")
 		html = frappe.get_print("Sales Invoice", doc.name, print_format="Retail Tax Invoice",
 		                        doc=doc)
-		for band in ("TAX INVOICE", "ORIGINAL FOR RECIPIENT", "BILL TO", "SHIP TO",
+		for band in ("TAX INVOICE", "ORIGINAL", "BILL TO", "SHIP TO",
 		             "S.NO.", "RECEIVED AMOUNT", "BALANCE AMOUNT",
 		             "Total Amount (in words)", "Authorised Signatory"):
 			self.assertIn(band, html, band)

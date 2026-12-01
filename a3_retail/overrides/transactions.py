@@ -179,32 +179,97 @@ def apply_margin_scheme(doc, method=None):
 
 	nil = _nil_rated_template(doc.company)
 	total_margin = 0.0
+	# A return hands back exactly what its sale charged, so it reads the sale
+	# rather than working the margin out a second time.
+	sold = _sold_margin_rows(doc) if doc.get("is_return") else {}
 
 	for row in margin_rows:
-		qty = flt(row.qty) or 1
-		# What the customer pays. Held on the row, because the row's own rate
-		# becomes the untaxed part and a re-save must not measure from that.
-		gross = flt(row.get("a3_gross_rate")) or flt(row.rate) * qty
+		# A return carries a negative quantity; the arithmetic is done on the
+		# size of it and the sign is left where ERPNext put it.
+		qty = abs(flt(row.qty)) or 1
+		source = sold.get(row.item_code)
+
+		if source:
+			share = qty / (abs(flt(source.qty)) or 1)
+			gross = flt(source.a3_gross_rate) * share
+			purchase = flt(source.a3_purchase_cost)
+			margin = flt(source.a3_margin_value) * share
+		else:
+			# What the customer pays. Held on the row, because the row's own
+			# rate becomes the untaxed part and a re-save must not measure
+			# from that.
+			gross = abs(flt(row.get("a3_gross_rate"))) or abs(flt(row.rate)) * qty
+			# Handset by handset wherever the line names its IMEIs: a loss on
+			# one piece is ignored, it does not come off the margin on
+			# another. Asked afresh at every save rather than read back off
+			# the row, which by then holds only the average of the pieces.
+			margin = None
+			purchase = 0.0
+			if (row.get("serial_no") or "").strip() or not flt(row.get("a3_purchase_cost")):
+				purchase, margin = _purchase_cost(row, qty, gross)
+			if not purchase:
+				margin = None
+				purchase = flt(row.get("a3_purchase_cost"))
+			if not purchase:
+				frappe.throw(
+					_("{0} has no purchase price on file, so the GST on its "
+					  "margin cannot be worked out. Ask head office to record "
+					  "what was paid for this handset, or a Buying price for "
+					  "the item, and bill it again.")
+					.format(row.item_name or row.item_code),
+					title=_("Purchase price missing"))
+			if margin is None:
+				margin = max(gross - purchase * qty, 0.0)
+
 		row.a3_gross_rate = gross
-
-		purchase = flt(row.get("a3_purchase_cost")) or _serial_purchase_cost(row)
 		row.a3_purchase_cost = purchase
-
-		margin = max(gross - purchase * qty, 0.0)
 		row.a3_margin_value = margin
 		total_margin += margin
 
 		# The device itself is the part that is not taxed.
 		row.rate = (gross - margin) / qty
 		row.price_list_rate = gross / qty
+		# ERPNext has already validated the line by the time this runs, and
+		# where the agreed price was above the item's list price it recorded
+		# the difference as a mark-up. Left on the row, that mark-up is added
+		# back on top of the rate at every later save — a 25,000 phone was
+		# billed at 33,000. The rate set here is the whole of the line.
+		row.margin_type = ""
+		row.margin_rate_or_amount = 0
+		row.rate_with_margin = 0
+		row.discount_percentage = 0
+		row.discount_amount = 0
 		if nil:
 			row.item_tax_template = nil
 		row.item_tax_rate = "{}"
 
 	if total_margin > 0:
-		_append_margin_line(doc, total_margin)
+		_append_margin_line(doc, total_margin, qty=-1 if doc.get("is_return") else 1)
 
 	doc.calculate_taxes_and_totals()
+
+
+def _sold_margin_rows(doc) -> dict:
+	"""The used lines of the bill a return is made against, by item."""
+	if not doc.get("return_against"):
+		return {}
+	rows = frappe.get_all(
+		"Sales Invoice Item",
+		filters={"parent": doc.return_against, "a3_is_margin_scheme": 1},
+		fields=["item_code", "qty", "a3_gross_rate", "a3_purchase_cost",
+		        "a3_margin_value"])
+	return {row.item_code: row for row in rows if flt(row.a3_gross_rate)}
+
+
+def _purchase_cost(row, qty: float, price: float) -> tuple[float, float]:
+	"""(what one piece on this line cost, the line's taxable margin): each
+	handset's own recorded price first, the item's Buying price where a piece
+	has none."""
+	from a3_retail.utils.used import line_margin
+
+	serials = [s.strip() for s in (row.get("serial_no") or "").split("\n") if s.strip()]
+	cost, margin = line_margin(row.item_code, serials, qty, price)
+	return cost / (qty or 1), margin
 
 
 def _nil_rated_template(company: str) -> str | None:
@@ -228,7 +293,7 @@ def _margin_income_account(company: str) -> str | None:
 	        or frappe.db.get_value("Company", company, "default_income_account"))
 
 
-def _append_margin_line(doc, margin: float) -> None:
+def _append_margin_line(doc, margin: float, qty: int = 1) -> None:
 	"""The taxable half of the sale, as its own line."""
 	if not frappe.db.exists("Item", MARGIN_ITEM):
 		frappe.throw(
@@ -242,7 +307,8 @@ def _append_margin_line(doc, margin: float) -> None:
 		"item_name": _("Margin on used device"),
 		"description": _("Value of supply under Rule 32(5) — "
 		                 "selling price less purchase price"),
-		"qty": 1,
+		# Minus one on a return, so the margin and its GST come back off.
+		"qty": qty,
 		"rate": flt(margin),
 		"uom": frappe.db.get_value("Item", MARGIN_ITEM, "stock_uom") or "Nos",
 		"conversion_factor": 1,

@@ -29,4 +29,6 @@ a3_retail.patches.google_review_links_per_shop
 a3_retail.patches.second_hand_branches
 a3_retail.patches.late_bills_the_count_locked_out
 a3_retail.patches.sales_counter_clear_of_mybillbook
+a3_retail.patches.used_mobile_group_and_series
+a3_retail.patches.sales_bill_heading_and_bank
 a3_retail.patches.till_printing_ready

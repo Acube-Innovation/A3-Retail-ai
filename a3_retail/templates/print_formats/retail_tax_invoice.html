@@ -44,7 +44,9 @@
     modern browser — Chrome lays this out quite differently and was reporting
     everything fixed while the shop's own PDFs still ran to two pages. -#}
 {%- set imei_lines = doc.items|selectattr("serial_no")|list|length -%}
-{%- set discount_rows = 2 if doc.discount_amount|float else 0 -%}
+{%- set discount_rows = 1 if doc.discount_amount|float else 0 -%}
+{#- Whether the prices on the lines already carry their GST. -#}
+{%- set inclusive = (doc.taxes|selectattr("included_in_print_rate")|list|length) > 0 -%}
 {%- set hsn_rows = [(summary|length) - 1, 0]|max -%}
 {#- A company's billing address wraps the BILL TO box several lines deeper than
     a walk-in's "Place of Supply, Mobile". SINV-26-00129-1 — EXILIS TECHNOLOGY
@@ -67,9 +69,21 @@
     wkhtmltopdf at a range of values, with 230 the highest that still never
     spilled and 240 spilling four. This sits under that, because a sample of
     bills is not every bill the shop will ever raise. -#}
-{%- set fill_height = [215 - (used_rows * 30), 0]|max -%}
+{#- 20 less than it was: the sheet now breathes between the items, the HSN
+    summary and the foot, as the shop's old bills do, and that air comes out of
+    the blank. -#}
+{%- set fill_height = [195 - (used_rows * 30), 0]|max -%}
 
 <style>
+	@font-face { font-family: "A3 Roboto"; font-weight: 400; font-style: normal;
+		src: url("/assets/a3_retail/fonts/Roboto-Regular.ttf") format("truetype"); }
+	@font-face { font-family: "A3 Roboto"; font-weight: 400; font-style: italic;
+		src: url("/assets/a3_retail/fonts/Roboto-Italic.ttf") format("truetype"); }
+	@font-face { font-family: "A3 Roboto"; font-weight: 500; font-style: normal;
+		src: url("/assets/a3_retail/fonts/Roboto-Medium.ttf") format("truetype"); }
+	@font-face { font-family: "A3 Roboto"; font-weight: 700; font-style: normal;
+		src: url("/assets/a3_retail/fonts/Roboto-Bold.ttf") format("truetype"); }
+
 	/* The sheet reaches the paper. Frappe wraps every print format in
 	   `.print-format`, which carries its own padding on top of the page
 	   margins — so a 6mm margin still printed with a finger's width of white
@@ -78,107 +92,125 @@
 		max-width: none !important; min-height: 0 !important; }
 	/* Frappe forces 6px on every cell with `!important`, which this sheet's own
 	   padding cannot outrank without saying so too. */
-	.mbb td, .mbb th { padding: 5px 7px !important; }
-	/* Left alone beyond that. Pulling the sheet out with a negative margin to
-	   claw back Frappe's 0.2in was tried and clipped both edges off the paper,
-	   which is worse than a finger's width of white. */
+	.mbb td, .mbb th { padding: 4px 8px !important; }
 	.mbb { width: 100%; }
 
-	/* No @page, no flex, no min-height. The shop's PDFs are made by
-	   wkhtmltopdf 0.12.6, whose engine predates flexbox — it logs
-	   "Unknown Property name: flex" and carries on — and which sets the page
-	   box from its own margin options rather than from @page. A min-height in
-	   millimetres it *does* honour, which is how 275mm plus wkhtmltopdf's own
-	   margins produced a second, entirely blank page. */
-	.mbb { font-family: Helvetica, Arial, sans-serif; font-size: 10.5pt; color: #000; }
+	/* No @page, no flex outside print, no min-height: wkhtmltopdf 0.12.6 makes
+	   the PDF that is sent out, and its engine predates all three. */
+	.mbb { font-family: "A3 Roboto", Roboto, Helvetica, Arial, sans-serif; font-size: 9.6pt;
+		line-height: 1.28; color: #000; }
 	.mbb table { width: 100%; border-collapse: collapse; }
-	.mbb .sheet, .mbb .sheet td, .mbb .sheet th { border: 1px solid #000; }
-	.mbb td, .mbb th { padding: 5px 7px; vertical-align: top; }
-	.mbb .kind { font-weight: bold; font-size: 12pt; letter-spacing: .3px; }
-	.mbb .copy { border: 1px solid #999; color: #444; padding: 2px 8px; font-size: 8pt;
-		margin-left: 10px; }
-	.mbb .org { font-size: 15.5pt; font-weight: bold; margin-bottom: 1px; }
-	.mbb .logo { width: 96px; text-align: center; }
-	.mbb .logo img { max-width: 88px; max-height: 76px; }
-	.mbb .meta { text-align: center; font-weight: bold; }
-	.mbb .meta-val { text-align: center; white-space: nowrap; font-size: 10pt; }
-	.mbb .label { font-size: 9pt; font-weight: bold; letter-spacing: .3px; }
-	.mbb .items th { background: #efefef; text-align: center; font-size: 9.5pt; }
-	.mbb .items td { font-size: 10.5pt; }
+	.mbb td, .mbb th { vertical-align: top; font-weight: 400; }
+	.mbb b, .mbb .b { font-weight: 500; }
+	.mbb .sheet { border: 1.4px solid #000; }
+	.mbb .sheet > tbody > tr > td, .mbb .sheet > thead > tr > th,
+	.mbb .sheet > tr > td { border: 1px solid #000; }
+	.mbb .none, .mbb .none td { border: none !important; }
+	/* The three stacked tables share one set of column widths, and only a
+	   fixed layout holds a table to the widths it is given: left to itself
+	   each one sizes its columns to its own contents and the rules stagger. */
+	.mbb .items, .mbb .gap, .mbb .tot-table { table-layout: fixed; }
+
+	.mbb .title { margin: 0 0 9px 0; }
+	.mbb .kind { font-size: 11pt; font-weight: 500; }
+	/* "ORIGINAL", in grey, in a soft box — not a second heading. */
+	.mbb .copy { border: 1px solid #8a8a8a; border-radius: 3px; color: #8a8a8a;
+		padding: 1px 6px; font-size: 10.5pt; margin-left: 8px; }
+
+	.mbb .org { font-size: 12.6pt; font-weight: 700; line-height: 1.2; margin-bottom: 2px; }
+	.mbb td.logo { width: 104px; vertical-align: middle !important; padding: 0 8px 0 0 !important; }
+	.mbb .logo img { width: 100px; max-height: 104px; display: block; }
+	.mbb td.meta { text-align: center; vertical-align: middle !important; }
+	.mbb .meta td { text-align: center; padding: 0 !important; }
+	.mbb .tag { font-weight: 500; }
+	.mbb .party td { padding: 7px 8px 6px !important; }
+	/* "Address:" stands to the left and the lines hang beside it. */
+	.mbb .hang td { padding: 1px 0 !important; }
+	.mbb .hang td:first-child { white-space: nowrap; padding-right: 6px !important; }
+
+	.mbb .items th { background: #e1e1e1; text-align: center; font-weight: 500;
+		padding: 7px 4px !important; }
+	/* Lines are divided by the column rules only; nothing is ruled under one. */
+	.mbb .items > tbody > tr > td, .mbb .gap > tbody > tr > td, .mbb .gap > tr > td,
+	.mbb .tot-table tr.off > td { border-top: none !important; border-bottom: none !important; }
+	.mbb .items td { padding-top: 7px !important; }
 	.mbb .num { text-align: right; white-space: nowrap; }
 	.mbb .mid { text-align: center; }
-	.mbb .imei { color: #666; font-size: 9pt; }
+	.mbb .imei { color: #666; font-size: 8.3pt; }
+	.mbb .off td { font-style: italic; padding-bottom: 8px !important; }
 	/* Height comes from the template: see `fill_height` above. */
-	.mbb .fill td { padding: 0; }
+	.mbb .fill td { padding: 0 !important; }
+	.mbb .tot-table td { padding: 7px 8px !important; }
+	.mbb .tot td { font-weight: 700; background: #e1e1e1; }
+	.mbb .after td { font-weight: 500; }
+	.mbb .air { height: 9px; }
 
 	/* --- the sheet reaches the bottom of the page -------------------------
 	   Two engines print this. The counter's Print button renders it in the
-	   browser; `download_pdf` — the copy that goes out by WhatsApp or email —
-	   still goes through wkhtmltopdf 0.12.6, which has no flexbox and keeps
-	   the measured `fill_height` above.
-
-	   So the browser is given a rule wkhtmltopdf cannot read, and measures the
-	   gap itself instead of being told: the sheet is a column one page tall,
-	   the items table takes whatever is left over, and inside it every row
-	   stays at its content height except the blank one, which absorbs the
-	   remainder. Nothing here is calibrated, so nothing here goes stale when
-	   a line of the header grows. */
+	   browser; `download_pdf` still goes through wkhtmltopdf 0.12.6, which has
+	   no flexbox and keeps the measured `fill_height` above. So the browser is
+	   given a rule wkhtmltopdf cannot read: the sheet is a column one page
+	   tall and the blank below the items absorbs whatever is left. */
 	@media print {
 		.mbb { display: flex; flex-direction: column;
 			min-height: calc(297mm - 12mm); }
-		.mbb > table { flex: 0 0 auto; }
-		/* The blank is the one thing that gives. Everything else is as tall as
-		   what is in it. */
+		.mbb > table, .mbb > div { flex: 0 0 auto; }
 		.mbb > table.gap { flex: 1 1 auto; }
 		/* Beats the inline height wkhtmltopdf is given. */
 		.mbb > table.gap td { height: auto !important; }
 	}
-	.mbb .sum th { background: #efefef; text-align: center; font-size: 9.5pt; }
-	.mbb .tot td { font-weight: bold; background: #efefef; }
-	.mbb .sign { height: 86px; text-align: center; vertical-align: bottom; }
-	.mbb .sign img { max-height: 54px; }
+	.mbb .sum th { background: #e1e1e1; text-align: center; font-weight: 500;
+		padding: 1px 6px !important; vertical-align: middle !important; }
+	.mbb .sum td { padding: 1px 4px !important; }
+	.mbb .foot td { padding: 5px 8px !important; }
+	.mbb .foot .tag { margin-bottom: 3px; }
+	.mbb .small { font-size: 8.6pt; line-height: 1.25; }
+	.mbb .bank td { border: none !important; padding: 1px 0 !important; }
+	.mbb .bank td:first-child { width: 84px; }
+	.mbb td.sign { text-align: center; vertical-align: bottom !important; }
+	.mbb .sign img { max-height: 68px; max-width: 120px; }
 </style>
+
 
 <div class="mbb">
 
-	<div style="margin-bottom:6px">
+	<div class="title">
 		<span class="kind">TAX INVOICE</span>
-		<span class="copy">ORIGINAL FOR RECIPIENT</span>
+		<span class="copy">ORIGINAL</span>
 	</div>
 
 	{#- who is billing, and under which number -#}
 	<table class="sheet">
 		<tr>
-			<td class="logo">
-				{% if company.company_logo %}<img src="{{ company.company_logo }}">{% endif %}
-			</td>
-			<td>
-				<div class="org">{{ head_name }}</div>
-				{% for line in addr_lines %}<div>{{ line }}</div>{% endfor %}
-				<table style="border:none;width:auto">
+			<td style="width:50%;padding:7px 8px !important">
+				<table class="none">
 					<tr>
-						<td style="border:none;padding:0 28px 0 0"><b>GSTIN:</b><br>{{ gstin or "—" }}</td>
-						{%- set phone = profile.get("phone") or company.phone_no -%}
-						{% if phone %}<td style="border:none;padding:0">
-							<b>Mobile:</b><br>{{ phone }}</td>{% endif %}
+						{% if company.company_logo %}
+						<td class="logo"><img src="{{ company.company_logo }}"></td>
+						{% endif %}
+						<td style="padding:0 !important">
+							<div class="org">{{ head_name }}</div>
+							<div>{{ addr_lines|join(" , ") }}</div>
+							<table class="none" style="width:auto">
+								<tr>
+									<td style="padding:0 44px 0 0 !important"><b>GSTIN:</b><br>{{ gstin or "—" }}</td>
+									{%- set phone = profile.get("phone") or company.phone_no -%}
+									{% if phone %}<td style="padding:0 !important">
+										<b>Mobile:</b><br>{{ phone }}</td>{% endif %}
+								</tr>
+							</table>
+							{% if pan %}<div><b>PAN Number:</b> {{ pan }}</div>{% endif %}
+							{% if profile.get("email") or company.email %}
+							<div><b>Email:</b> {{ profile.get("email") or company.email }}</div>{% endif %}
+						</td>
 					</tr>
 				</table>
-				{% if pan %}<div><b>PAN Number:</b> {{ pan }}</div>{% endif %}
-				{% if profile.get("email") or company.email %}
-				<div><b>Email:</b> {{ profile.get("email") or company.email }}</div>{% endif %}
 			</td>
-			<td style="width:31%;padding:0">
-				<table style="border:none">
-					<tr>
-						<td class="meta" style="border:none;border-bottom:1px solid #000">Invoice No.</td>
-						<td class="meta" style="border:none;border-bottom:1px solid #000;border-left:1px solid #000">
-							Invoice Date</td>
-					</tr>
-					<tr>
-						<td class="meta-val" style="border:none">{{ doc.name }}</td>
-						<td class="meta-val" style="border:none;border-left:1px solid #000">
-							{{ a3_daymonth(doc.posting_date) }} {{ a3_clock(doc.posting_time) }}</td>
-					</tr>
+			<td class="meta">
+				<table class="none">
+					<tr><td style="width:50%"><b>Invoice No.</b></td><td><b>Invoice Date</b></td></tr>
+					<tr><td>{{ doc.name }}</td>
+						<td>{{ a3_daymonth(doc.posting_date) }} {{ a3_clock(doc.posting_time) }}</td></tr>
 				</table>
 			</td>
 		</tr>
@@ -199,59 +231,67 @@
 	{%- endif -%}
 
 	{#- who is being billed -#}
-	<table class="sheet" style="border-top:none">
+	{%- set bill_address = a3_party_address(doc) -%}
+	{%- set ship_address = a3_party_address(doc, True) or bill_address -%}
+	<table class="sheet party" style="border-top:none">
 		<tr>
 			<td style="width:50%">
-				<div class="label">BILL TO</div>
-				<div><b>{{ doc.customer_name }}{% if hypo %} [{{ hypo }}]{% endif %}</b></div>
+				<div>BILL TO</div>
+				<div class="b" style="margin:3px 0 2px">{{ doc.customer_name }}{% if hypo %} [{{ hypo }}]{% endif %}</div>
 				{#- A business buyer claims the input credit against this number, so a
-				    B2B bill is not a valid document without it on the face. ERPNext
-				    already folds it into address_display, so it is taken out of there
-				    and given its own line instead of being printed twice. -#}
+				    B2B bill is not a valid document without it on the face. -#}
 				{%- set buyer_gstin = doc.get("billing_address_gstin")
 				        or frappe.db.get_value("Customer", doc.customer, "gstin") -%}
-				{%- set addr = (doc.address_display or "")|striptags -%}
-				{%- if buyer_gstin -%}
-					{%- set addr = addr|replace("GSTIN: " ~ buyer_gstin, "")|trim -%}
-				{%- endif -%}
-				{% if addr %}<div>Address: {{ addr }}</div>{% endif %}
-				{% if buyer_gstin %}<div>GSTIN: {{ buyer_gstin }}</div>{% endif %}
-				{% if doc.place_of_supply %}<div>Place of Supply: {{ doc.place_of_supply }}</div>{% endif %}
-				{% set mobile = doc.contact_mobile or frappe.db.get_value("Customer", doc.customer, "a3_mobile_no") %}
-				{% if mobile %}<div>Mobile: {{ mobile }}</div>{% endif %}
+				{%- set mobile = doc.contact_mobile or frappe.db.get_value("Customer", doc.customer, "a3_mobile_no") -%}
+				<table class="none hang" style="width:auto">
+					{% if bill_address %}<tr><td>Address:</td><td>{{ bill_address }}</td></tr>{% endif %}
+				</table>
+				{% if buyer_gstin %}<div>GSTIN:&nbsp; {{ buyer_gstin }}</div>{% endif %}
+				{% if doc.place_of_supply %}<div style="padding-top:1px">Place of Supply:&nbsp;
+					{{ a3_state_name(doc.place_of_supply) }}</div>{% endif %}
+				{% if mobile %}<div style="padding-top:2px">Mobile:&nbsp; {{ mobile }}</div>{% endif %}
 			</td>
 			<td>
-				<div class="label">SHIP TO</div>
-				<div><b>{{ doc.customer_name }}</b></div>
-				{% set ship = doc.shipping_address or doc.address_display %}
-				{% if ship %}<div>Address: {{ ship|striptags }}</div>{% endif %}
+				<div>SHIP TO</div>
+				<div class="b" style="margin:3px 0 2px">{{ doc.customer_name }}</div>
+				<table class="none hang" style="width:auto">
+					{% if ship_address %}<tr><td>Address:</td><td>{{ ship_address }}</td></tr>{% endif %}
+				</table>
 			</td>
 		</tr>
 	</table>
 
 	{#- what was sold -#}
-	<table class="sheet items" style="border-top:none">
+	<table class="sheet items" style="border-top:none;border-bottom:none">
 		{#- One set of column widths for the three stacked tables, so the rules
-		    line up down the sheet whichever engine lays it out. -#}
-		<colgroup><col style="width:7%"><col style="width:34%"><col style="width:11%"><col
-			style="width:9%"><col style="width:12%"><col style="width:13%"><col
-			style="width:14%"></colgroup>
+		    line up down the sheet whichever engine lays it out. Measured off the
+		    shop's old bill. -#}
+		<colgroup><col style="width:6.9%"><col style="width:45.7%"><col style="width:9.6%"><col
+			style="width:7.1%"><col style="width:9.9%"><col style="width:10.9%"><col
+			style="width:9.9%"></colgroup>
 		<thead>
 			<tr>
-				<th>S.NO.</th>
-				<th>ITEMS</th>
-				<th>HSN</th>
-				<th>QTY.</th>
-				<th>RATE</th>
-				<th>TAX</th>
-				<th>AMOUNT</th>
+				<th>S.NO.</th><th>ITEMS</th><th>HSN</th><th>QTY.</th>
+				<th>RATE</th><th>TAX</th><th>AMOUNT</th>
 			</tr>
 		</thead>
 		<tbody>
+			{#- A line reads as the shop's bills always have: the price before any
+			    discount, what of it is tax, and the rate that leaves. The discount
+			    is its own row under the lines, and the TOTAL row carries the tax
+			    the bill is actually charged. -#}
 			{% for row in doc.items %}
-			{%- set line_net = row.net_amount|float -%}
-			{%- set line_tax = tax_total * line_net / net_total -%}
-			{%- set line_rate = (line_tax / line_net * 100) if line_net else 0 -%}
+			{#- The rate the line itself was taxed at, which the invoice records on
+			    the line; only a bill from before it did falls back to working
+			    the rate out of the bill as a whole. -#}
+			{%- set pct = (row.get("igst_rate")|float) + (row.get("cgst_rate")|float)
+			              + (row.get("sgst_rate")|float) -%}
+			{%- if not pct and not row.get("gst_treatment") -%}
+				{%- set pct = a3_line_gst_rate(row, doc)|float -%}
+			{%- endif -%}
+			{%- set gross = (row.amount|float) if inclusive else (row.amount|float) * (1 + pct / 100) -%}
+			{%- set taxable = gross / (1 + pct / 100) -%}
+			{%- set qty = row.qty|float or 1 -%}
 			<tr>
 				<td class="mid">{{ loop.index }}</td>
 				<td>
@@ -260,144 +300,149 @@
 					{% if serials %}<div class="imei">IMEI/Serial No: {{ serials }}</div>{% endif %}
 				</td>
 				<td class="mid">{{ row.gst_hsn_code or "" }}</td>
-				<td class="mid">{{ row.qty|int }} {{ row.uom or row.stock_uom }}</td>
-				<td class="num">{{ "{:,.2f}".format(row.net_rate|float or row.rate|float) }}</td>
+				<td class="mid">{{ "{:g}".format(row.qty|float) }} {{ a3_unit(row.uom or row.stock_uom) }}</td>
+				<td class="num">{{ a3_amount(taxable / qty) }}</td>
 				<td class="num">
-					{% if line_tax %}{{ "{:,.2f}".format(line_tax) }}
-					<div class="imei">({{ line_rate|round|int }}%)</div>{% endif %}
+					{% if pct %}{{ a3_amount(gross - taxable) }}
+					<div class="imei">({{ "{:g}".format(pct) }}%)</div>{% else %}-{% endif %}
 				</td>
-				<td class="num">{{ "{:,.2f}".format(line_net + line_tax) }}</td>
+				<td class="num">{{ a3_amount(gross) }}</td>
 			</tr>
 			{% endfor %}
 		</tbody>
 	</table>
 
 	{#- The blank below the items is not one empty box: every column rule runs
-	    down to the totals, as on the sheet the shop has always used. Seven
-	    cells, not a colspan.
-
-	    Its own table, and that matters. Stretching the items table instead put
-	    the slack into the SUB TOTAL and BALANCE rows as well — a browser shares
-	    a table's spare height out among all its rows and treats a row `height`
-	    as a minimum, not a cap. A table of one row has nowhere else to put it.
-	    The inline height is what wkhtmltopdf uses, having no flexbox to read
-	    the rule below. -#}
-	<table class="sheet gap" style="border-top:none">
+	    down to the totals, as on the sheet the shop has always used. Its own
+	    table, because a browser shares a table's spare height among all its
+	    rows; a table of one row has nowhere else to put it. The inline height
+	    is what wkhtmltopdf uses, having no flexbox to read the rule above. -#}
+	<table class="sheet gap" style="border-top:none;border-bottom:none">
 		{#- One set of column widths for the three stacked tables, so the rules
-		    line up down the sheet whichever engine lays it out. -#}
-		<colgroup><col style="width:7%"><col style="width:34%"><col style="width:11%"><col
-			style="width:9%"><col style="width:12%"><col style="width:13%"><col
-			style="width:14%"></colgroup>
+		    line up down the sheet whichever engine lays it out. Measured off the
+		    shop's old bill. -#}
+		<colgroup><col style="width:6.9%"><col style="width:45.7%"><col style="width:9.6%"><col
+			style="width:7.1%"><col style="width:9.9%"><col style="width:10.9%"><col
+			style="width:9.9%"></colgroup>
 		<tr class="fill"><td style="height:{{ fill_height }}px"></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
 	</table>
 
 	<table class="sheet tot-table" style="border-top:none">
 		{#- One set of column widths for the three stacked tables, so the rules
-		    line up down the sheet whichever engine lays it out. -#}
-		<colgroup><col style="width:7%"><col style="width:34%"><col style="width:11%"><col
-			style="width:9%"><col style="width:12%"><col style="width:13%"><col
-			style="width:14%"></colgroup>
+		    line up down the sheet whichever engine lays it out. Measured off the
+		    shop's old bill. -#}
+		<colgroup><col style="width:6.9%"><col style="width:45.7%"><col style="width:9.6%"><col
+			style="width:7.1%"><col style="width:9.9%"><col style="width:10.9%"><col
+			style="width:9.9%"></colgroup>
 		<tbody>
-			{#- What came off, and what it came off. A customer handed a bill for
-			    14,999 on goods marked 17,999 wants to see the 3,000 — the old
-			    software showed it and its absence here reads as an error. Shown
-			    only when there is one, so an undiscounted bill is unchanged. -#}
+			{#- What came off, at the foot of the lines and before the total —
+			    where the old software put it, and where a customer handed a bill
+			    for 34,999 on a phone marked 39,999 looks for the 5,000. -#}
 			{%- set off = doc.discount_amount|float -%}
 			{% if off %}
-			<tr>
+			<tr class="off">
 				<td></td>
-				<td colspan="4" class="num">SUB TOTAL</td>
-				<td></td>
-				<td class="num">₹ {{ "{:,.2f}".format(doc.total|float) }}</td>
-			</tr>
-			<tr>
-				<td></td>
-				<td colspan="4" class="num">DISCOUNT{% if doc.additional_discount_percentage|float %}
+				<td class="num">Discount{% if doc.additional_discount_percentage|float %}
 					({{ "{:g}".format(doc.additional_discount_percentage|float) }}%){% endif %}</td>
+				<td class="mid">-</td><td class="mid">-</td><td class="num">-</td>
 				<td></td>
-				<td class="num">&minus; ₹ {{ "{:,.2f}".format(off) }}</td>
+				<td class="num">- {{ a3_amount(off, True) }}</td>
 			</tr>
 			{% endif %}
 			<tr class="tot">
 				<td></td>
-				<td colspan="2" class="num">TOTAL</td>
-				<td class="mid">{{ doc.total_qty|int }}</td>
+				<td class="num">TOTAL</td>
 				<td></td>
-				<td class="num">₹ {{ "{:,.2f}".format(doc.total_taxes_and_charges|float) }}</td>
-				<td class="num">₹ {{ "{:,.2f}".format(doc.grand_total|float) }}</td>
+				<td class="mid">{{ "{:g}".format(doc.total_qty|float) }}</td>
+				<td></td>
+				<td class="num">{{ a3_amount(doc.total_taxes_and_charges, True) }}</td>
+				<td class="num">{{ a3_amount(doc.rounded_total|float or doc.grand_total|float, True) }}</td>
 			</tr>
-			<tr>
-				<td></td>
-				<td colspan="4" class="num"><b>RECEIVED AMOUNT</b></td>
-				<td></td>
-				<td class="num">₹ {{ "{:,.2f}".format(paid) }}</td>
+			<tr class="after">
+				<td></td><td class="num">RECEIVED AMOUNT</td><td></td><td></td><td></td><td></td>
+				<td class="num">{{ a3_amount(paid, True) }}</td>
 			</tr>
-			<tr>
-				<td></td>
-				<td colspan="4" class="num"><b>BALANCE AMOUNT</b></td>
-				<td></td>
-				<td class="num">₹ {{ "{:,.2f}".format(doc.outstanding_amount|float) }}</td>
+			<tr class="after">
+				<td></td><td class="num">BALANCE AMOUNT</td><td></td><td></td><td></td><td></td>
+				<td class="num">{{ a3_amount(doc.outstanding_amount, True) }}</td>
 			</tr>
 		</tbody>
 	</table>
 
+	<div class="air"></div>
+
 	{#- the statutory HSN summary -#}
-	<table class="sheet sum" style="border-top:none">
+	<table class="sheet sum">
 		<thead>
 			<tr>
-				<th rowspan="2" style="width:22%">HSN/SAC</th>
-				<th rowspan="2" style="width:26%">Taxable Value</th>
+				<th rowspan="2" style="width:15.4%">HSN/SAC</th>
+				<th rowspan="2" style="width:20.2%">Taxable Value</th>
 				{% if has_igst %}<th colspan="2">IGST</th>
 				{% else %}<th colspan="2">CGST</th><th colspan="2">SGST</th>{% endif %}
-				<th rowspan="2" style="width:18%">Total Tax Amount</th>
+				<th rowspan="2" style="width:25.2%">Total Tax Amount</th>
 			</tr>
 			<tr>
-				<th>Rate</th><th>Amount</th>
-				{% if not has_igst %}<th>Rate</th><th>Amount</th>{% endif %}
+				<th style="width:6.3%">Rate</th><th>Amount</th>
+				{% if not has_igst %}<th style="width:6.3%">Rate</th><th>Amount</th>{% endif %}
 			</tr>
 		</thead>
 		<tbody>
 			{% for row in summary %}
 			{%- set tax = row.cgst + row.sgst + row.igst + row.cess -%}
 			<tr>
-				<td class="mid">{{ row.hsn }}</td>
+				<td class="num">{{ row.hsn }}</td>
 				<td class="num">{{ "{:,.2f}".format(row.taxable) }}</td>
 				{% if has_igst %}
-				<td class="mid">{{ (row.igst / row.taxable * 100)|round|int if row.taxable else 0 }}%</td>
+				<td class="num">{{ "{:g}".format((row.igst / row.taxable * 100)|round(2)) if row.taxable else 0 }}%</td>
 				<td class="num">{{ "{:,.2f}".format(row.igst) }}</td>
 				{% else %}
-				<td class="mid">{{ (row.cgst / row.taxable * 100)|round(2) if row.taxable else 0 }}%</td>
+				<td class="num">{{ "{:g}".format((row.cgst / row.taxable * 100)|round(2)) if row.taxable else 0 }}%</td>
 				<td class="num">{{ "{:,.2f}".format(row.cgst) }}</td>
-				<td class="mid">{{ (row.sgst / row.taxable * 100)|round(2) if row.taxable else 0 }}%</td>
+				<td class="num">{{ "{:g}".format((row.sgst / row.taxable * 100)|round(2)) if row.taxable else 0 }}%</td>
 				<td class="num">{{ "{:,.2f}".format(row.sgst) }}</td>
 				{% endif %}
-				<td class="num" style="white-space:nowrap">₹ {{ "{:,.2f}".format(tax) }}</td>
+				<td class="num">{{ a3_amount(tax, True) }}</td>
 			</tr>
 			{% endfor %}
 		</tbody>
 	</table>
 
-	<table class="sheet" style="border-top:none">
+	<div class="air"></div>
+
+	<table class="sheet foot">
 		<tr><td>
-			<div class="label">Total Amount (in words)</div>
-			{%- set payable = doc.rounded_total|float or doc.grand_total|float -%}
-			{%- set words = a3_words(payable, doc.currency)|replace("INR ", "")
-				|replace(" only.", "")|replace(" only", "") -%}
-			<div>{{ words }} Rupees</div>
+			<div class="tag">Total Amount (in words)</div>
+			<div class="small">{{ a3_rupees_in_words(doc.rounded_total|float or doc.grand_total|float) }}</div>
 		</td></tr>
 	</table>
 
-	<table class="sheet" style="border-top:none">
+	{#- The foot of the bill: where to pay, on what terms, and who signed. The
+	    bank is the branch's own, from its Branch Profile, and the box is left
+	    out altogether where a branch has none on file. -#}
+	{%- set bank = profile.get("bank") or {} -%}
+	{%- set has_bank = bank.get("bank_account_no") -%}
+	<table class="sheet foot" style="border-top:none">
 		<tr>
-			<td style="width:52%">
-				<div class="label">Terms and Conditions</div>
+			{% if has_bank %}
+			<td style="width:33.3%">
+				<div class="tag">Bank Details</div>
+				<table class="bank small">
+					{% if bank.bank_holder_name %}<tr><td>Name:</td><td>{{ bank.bank_holder_name }}</td></tr>{% endif %}
+					{% if bank.bank_ifsc %}<tr><td>IFSC Code:</td><td>{{ bank.bank_ifsc }}</td></tr>{% endif %}
+					<tr><td>Account No:</td><td>{{ bank.bank_account_no }}</td></tr>
+					{% if bank.bank_name %}<tr><td>Bank:</td><td>{{ bank.bank_name }}</td></tr>{% endif %}
+				</table>
+			</td>
+			{% endif %}
+			<td style="width:{{ '33.3%' if has_bank else '60%' }}">
+				<div class="tag">Terms and Conditions</div>
 				{#- The branch's own terms, worded as the shop has always printed them. -#}
 				{%- set terms = profile.get("invoice_terms") or a3_terms(doc) -%}
-				{% if terms %}{% for line in terms.split("\n") %}
+				{% if terms %}<div class="small">{% for line in terms.split("\n") %}
 				{% if line.strip() %}<div>{{ line.strip() }}</div>{% endif %}
-				{% endfor %}{% endif %}
+				{% endfor %}</div>{% endif %}
 			</td>
-			<td class="sign">
+			<td class="sign small">
 				{% if profile.get("signature") %}<img src="{{ profile.signature }}"><br>{% endif %}
 				Authorised Signatory For<br>{{ head_name }}
 			</td>

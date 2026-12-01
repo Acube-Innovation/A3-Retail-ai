@@ -282,6 +282,9 @@ def recent(limit: int = 30, filters=None) -> dict:
 		r["supplier_name"] = frappe.db.get_value("Supplier", r["supplier"], "supplier_name")
 		r["grand_total"] = flt(r["grand_total"])
 		r["outstanding_amount"] = flt(r["outstanding_amount"])
+		# A held bill's marker is ours, not the distributor's number.
+		if (r.get("bill_no") or "").startswith(HELD_MARKER):
+			r["bill_no"] = None
 	return {"branch": employee.branch, "rows": rows}
 
 
@@ -299,6 +302,10 @@ def create(payload, draft: str | None = None) -> dict:
 
 	data = frappe.parse_json(payload) if isinstance(payload, str) else (payload or {})
 
+	# Read before anything is written, so a mistyped payment stops the bill
+	# rather than being discovered after the stock has come in.
+	payments = _payment_rows(data)
+
 	doc, priced = _build(data, employee, draft=draft, complete=True)
 
 	doc.flags.ignore_permissions = True
@@ -306,6 +313,16 @@ def create(payload, draft: str | None = None) -> dict:
 		doc.insert(ignore_permissions=True)
 	else:
 		doc.save(ignore_permissions=True)
+
+	payable = flt(doc.rounded_total) or flt(doc.grand_total)
+	paying = sum(row["amount"] for row in payments)
+	if paying > payable + 0.5:
+		frappe.throw(
+			_("The payments come to {0}, which is more than the bill of {1}. "
+			  "Reduce one of them.").format(
+				frappe.format_value(paying, {"fieldtype": "Currency"}),
+				frappe.format_value(payable, {"fieldtype": "Currency"})),
+			title=_("Paid"))
 	doc.submit()
 
 	# What the shop last paid, kept on the item so the next purchase of it opens
@@ -319,10 +336,11 @@ def create(payload, draft: str | None = None) -> dict:
 
 	_stamp_serials(doc, priced)
 
-	# Paid on the spot, or left on the supplier's account to settle later.
-	paid = flt(data.get("paid_amount"))
-	if paid > 0:
-		_settle(doc, paid, data.get("mode_of_payment") or "Cash", employee)
+	# Paid on the spot — in one form or several — or left on the supplier's
+	# account to settle later. One payment entry for each form it was paid in,
+	# so each lands in its own cash or bank account.
+	for row in payments:
+		_settle(doc, row["amount"], row["mode_of_payment"], employee)
 
 	doc.reload()
 	return {
@@ -545,6 +563,8 @@ def load_draft(name: str) -> dict:
 	employee = _me()
 	require_permission("Purchase Invoice", "read")
 
+	from a3_retail.utils import tax
+
 	doc = _draft_doc(name, employee)
 	items = []
 	for line in doc.items:
@@ -558,12 +578,24 @@ def load_draft(name: str) -> dict:
 			"has_serial": bool(frappe.db.get_value("Item", line.item_code, "has_serial_no")),
 			"serials": serials,
 			"sell": _current_selling(line.item_code),
+			# What a line picked fresh from the catalogue carries, so a bill
+			# taken up again shows the same GST and total it showed when it was
+			# put aside — not the figure before tax.
+			"gst_rate": flt(tax.item_rate(line.item_code)),
+			"barcode": frappe.db.get_value("Item Barcode", {"parent": line.item_code},
+			                               "barcode", order_by="idx asc") or "",
 		})
 
+	supplier = frappe.db.get_value("Supplier", doc.supplier,
+	                               ["supplier_name", "gstin"], as_dict=True) or {}
 	return {
 		"draft": doc.name,
 		"supplier": doc.supplier,
-		"supplier_name": frappe.db.get_value("Supplier", doc.supplier, "supplier_name"),
+		"supplier_name": supplier.get("supplier_name"),
+		# The same answer the supplier search gives. Without it the screen takes
+		# every held bill to be from a registered dealer, and asks an
+		# unregistered one's bill for a number it does not have.
+		"registered": bool(supplier.get("gstin")),
 		# A held bill's marker is ours, not the distributor's — the box opens
 		# empty so nobody submits with it still in.
 		"bill_no": "" if (doc.bill_no or "").startswith(HELD_MARKER) else (doc.bill_no or ""),
@@ -658,6 +690,36 @@ def _apply_tax(doc, employee) -> None:
 	doc.set("taxes", [])
 	for row in get_taxes_and_charges("Purchase Taxes and Charges Template", template):
 		doc.append("taxes", row)
+
+
+def _payment_rows(data: dict) -> list[dict]:
+	"""What is being paid now, as [{mode_of_payment, amount}].
+
+	A split sends its lines; otherwise the single Paid now box is the one row.
+	Two lines in the same form are one payment, so they are added together
+	rather than posted as two entries the bank statement will not show.
+	"""
+	sent = data.get("payments")
+	if not sent:
+		paid = flt(data.get("paid_amount"))
+		if paid < 0:
+			frappe.throw(_("The amount paid cannot be less than nothing."), title=_("Paid"))
+		sent = [{"mode_of_payment": data.get("mode_of_payment") or "Cash",
+		         "amount": paid}] if paid > 0 else []
+
+	rows: dict[str, float] = {}
+	for line in sent:
+		amount = flt((line or {}).get("amount"))
+		if amount < 0:
+			frappe.throw(_("The amount paid cannot be less than nothing."), title=_("Paid"))
+		if not amount:
+			continue
+		mode = ((line or {}).get("mode_of_payment") or "").strip() or "Cash"
+		if not frappe.db.get_value("Mode of Payment", {"name": mode, "enabled": 1}):
+			frappe.throw(_("{0} is not a way this shop pays. Choose another.").format(mode),
+			             title=_("Paid by"))
+		rows[mode] = rows.get(mode, 0.0) + amount
+	return [{"mode_of_payment": mode, "amount": amount} for mode, amount in rows.items()]
 
 
 def _settle(invoice, paid: float, mode: str, employee) -> None:

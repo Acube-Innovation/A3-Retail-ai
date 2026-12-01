@@ -86,25 +86,35 @@
 		<p class="modal-note" id="stage-note"></p>
 
 		<div class="stage-body">
-			<label class="field"><span>{{ _("Who is doing it") }}</span>
-				<select id="stage-tech"></select></label>
+			{#- Who and when belong together: they are the two facts about the
+			    step itself, as against the parts, which are about the repair.
+			    A step is not always recorded when it happened — a technician
+			    finishes at six and the counter marks it ready next morning. -#}
+			<div class="stage-top">
+				<label class="field stage-who"><span>{{ _("Who is doing it") }}</span>
+					<span class="field-icon"><select id="stage-tech"></select></span></label>
+				<label class="field stage-when"><span>{{ _("When this happened") }}</span>
+					<span class="field-icon"><input id="stage-when" type="date"
+						data-empty="{{ _('Now') }}"></span></label>
+			</div>
 
 			<div class="stage-lines" id="stage-lines"></div>
-
-			{#- A step is not always recorded when it happened: a technician
-			    finishes at six and the counter marks it ready next morning. -#}
-			<label class="field"><span>{{ _("When This Happened") }}</span>
-				<input id="stage-when" type="date" data-empty="{{ _('Now') }}"></label>
 
 			<label class="field" id="stage-reason-field">
 				<span id="stage-reason-label">{{ _("Note") }}</span>
 				<textarea id="stage-reason" rows="2"
 					placeholder="{{ _('Anything the next person should know') }}"></textarea></label>
+
+			{#- A repair finished over the counter passes through three or four
+			    states in one go. Ticking them here records each, in order,
+			    rather than making the counter open this dialogue four times. -#}
+			<div class="stage-also" id="stage-also" hidden></div>
 		</div>
 
 		<div class="msg" id="stage-msg"></div>
 		<div class="modal-actions">
 			<button class="btn btn-quiet" data-close>{{ _("Cancel") }}</button>
+			<button class="btn btn-outline" id="stage-skip" hidden></button>
 			<button class="btn btn-primary" id="stage-go"></button>
 		</div>
 	</div>

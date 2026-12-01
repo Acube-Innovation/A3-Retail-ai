@@ -22,7 +22,8 @@ from frappe.utils import cint, flt, fmt_money, formatdate, getdate, nowdate
 from a3_retail.api import require_permission
 from a3_retail.api.customer import normalize_mobile
 from a3_retail.api.staff import _me
-from a3_retail.utils import tax
+from a3_retail.overrides.transactions import MARGIN_ITEM
+from a3_retail.utils import tax, used
 
 CART_LIMIT = 40
 
@@ -113,8 +114,12 @@ def catalogue(query: str = "", item_group: str | None = None, only_in_stock: int
 		"i.disabled = 0",
 		"ifnull(i.is_sales_item, 1) = 1",
 		"ifnull(i.is_fixed_asset, 0) = 0",
+		# The margin line of a used-phone bill is the bill's own working, put
+		# there by the invoice — not something a counter picks off the shelf.
+		"i.name != %(margin_item)s",
 	]
 	values = {"branch": employee.branch, "limit": cint(limit) or 60,
+	          "margin_item": MARGIN_ITEM,
 	          "price_list": profile.default_price_list or "Standard Selling"}
 
 	if query:
@@ -141,6 +146,7 @@ def catalogue(query: str = "", item_group: str | None = None, only_in_stock: int
 		select i.name as item_code, i.item_name, i.item_group, i.brand, i.image,
 		       ifnull(i.a3_is_device, 0) as is_device,
 		       ifnull(i.a3_is_ew_plan, 0) as is_plan,
+		       ifnull(i.a3_is_margin_scheme, 0) as is_used,
 		       ifnull(i.has_serial_no, 0) as has_serial,
 		       ifnull(i.is_stock_item, 1) as is_stock_item,
 		       ifnull(i.a3_min_selling_price, 0) as min_price,
@@ -748,6 +754,10 @@ def checkout(payload) -> dict:
 		"outstanding": flt(invoice.outstanding_amount),
 		"customer_name": invoice.customer_name,
 		"print_url": print_url(invoice.name),
+		# A used handset's bill has one slip — the customer copy — and the
+		# counter is told so, rather than offered a receipt that would print
+		# what the shop paid for the phone.
+		"is_used": used.is_used_bill(invoice),
 	}
 
 
@@ -859,6 +869,10 @@ def load_invoice(invoice: str) -> dict:
 
 	lines = []
 	for row in doc.get("items") or []:
+		# The margin line is the bill's own working, not something the counter
+		# put on it; saving the bill writes it again.
+		if row.item_code == MARGIN_ITEM:
+			continue
 		serials = []
 		if row.get("serial_no"):
 			serials = [s.strip() for s in str(row.serial_no).replace(",", "\n").split("\n")
@@ -878,10 +892,15 @@ def load_invoice(invoice: str) -> dict:
 			"item_name": row.item_name or item.item_name,
 			"image": item.image,
 			"qty": flt(row.qty),
-			"rate": flt(row.rate),
+			# A used handset's own line holds only what the shop paid; the
+			# counter is handed back the price it typed.
+			"rate": (flt(row.a3_gross_rate) / (flt(row.qty) or 1)
+			         if row.get("a3_is_margin_scheme") and flt(row.get("a3_gross_rate"))
+			         else flt(row.rate)),
 			"min_price": flt(item.a3_min_selling_price),
 			"gst_rate": _item_gst_rate(row.item_code),
 			"has_serial": bool(item.has_serial_no),
+			"is_used": cint(row.get("a3_is_margin_scheme")),
 			"serials": serials,
 		})
 
@@ -936,6 +955,11 @@ def _build_invoice(data: dict, employee, draft: bool = False):
 		frappe.throw(_("Add the customer before billing."))
 
 	profile = _profile(employee.branch)
+
+	# A used handset is billed on its own, by IMEI, at one agreed price.
+	used_bill = _is_used_cart(items)
+	if used_bill:
+		items = _used_lines(items, data)
 
 	existing = data.get("invoice")
 	if existing:
@@ -996,6 +1020,11 @@ def _build_invoice(data: dict, employee, draft: bool = False):
 	# the browser's and an unknown name would fail on save with nothing useful
 	# said about why.
 	insured_by = (data.get("insured_by") or "").strip()
+	if used_bill:
+		# A used handset is sold as it stands; no insurer's plan rides on it.
+		insured_by = ""
+		if invoice.meta.has_field("a3_insured_by"):
+			invoice.a3_insured_by = None
 	if insured_by and invoice.meta.has_field("a3_insured_by"):
 		if not frappe.db.exists("Insurance Partner", insured_by):
 			frappe.throw(_("{0} is not on the list of insurers.").format(insured_by),
@@ -1028,7 +1057,12 @@ def _build_invoice(data: dict, employee, draft: bool = False):
 		frappe.throw(_("Choose whether the discount comes off the grand total or the amount before tax."),
 		             title=_("Discount"))
 
-	if flt(data.get("discount_percent")):
+	if used_bill:
+		# Already taken off the handset's own price by `_used_lines`: the margin
+		# is measured from what the customer pays, so the discount has to be
+		# inside that figure and not a separate line under it.
+		pass
+	elif flt(data.get("discount_percent")):
 		invoice.apply_discount_on = discount_on
 		invoice.additional_discount_percentage = flt(data["discount_percent"])
 	elif flt(data.get("discount_amount")):
@@ -1057,6 +1091,122 @@ def _build_invoice(data: dict, employee, draft: bool = False):
 	_stamp_cost_center(invoice, cost_center)
 
 	return invoice, profile, cost_center
+
+
+def _is_used_cart(items: list[dict]) -> bool:
+	"""Is this a used-handset bill? Refused if it is only partly one."""
+	flags = [used.is_used(row.get("item_code")) for row in items]
+	if not any(flags):
+		return False
+	if not all(flags):
+		frappe.throw(
+			_("A used phone has to be billed on its own. Its GST is charged "
+			  "only on the margin, which cannot be worked out on the same bill "
+			  "as new stock — take the other items off and bill them separately."),
+			title=_("Bill the used phone separately"))
+	return True
+
+
+def _used_lines(items: list[dict], data: dict) -> list[dict]:
+	"""The lines of a used bill, each at the price the customer really pays.
+
+	Every piece needs its IMEI, because what the shop paid is recorded against
+	the handset and not against the model. And a discount is folded into the
+	price here rather than left for the invoice to apply: the GST is on price
+	less cost, so a discount applied afterwards would leave the tax standing on
+	a margin the shop never earned.
+	"""
+	lines = [dict(row) for row in items]
+	for row in lines:
+		qty = flt(row.get("qty")) or 1
+		serials = [s for s in (row.get("serials") or []) if s]
+		if len(serials) < qty:
+			frappe.throw(
+				_("Pick the IMEI of {0}. Every used phone is priced on its own, "
+				  "and its number is how its purchase price is found.")
+				.format(frappe.get_cached_value("Item", row.get("item_code"), "item_name")
+				        or row.get("item_code")),
+				title=_("IMEI needed"))
+
+	total = sum(flt(row.get("rate")) * (flt(row.get("qty")) or 1) for row in lines)
+	if flt(data.get("discount_percent")):
+		discount = total * min(flt(data["discount_percent"]), 100) / 100
+	else:
+		discount = min(flt(data.get("discount_amount")), total)
+	if discount > 0 and total > 0:
+		keep = (total - discount) / total
+		for row in lines:
+			row["rate"] = flt(flt(row.get("rate")) * keep, 2)
+	return lines
+
+
+@frappe.whitelist()
+def used_bill_tax(payload) -> dict:
+	"""The GST a used-handset bill will carry, for the counter's running total.
+
+	The screen cannot work this out for itself: the tax is on price less what
+	the shop paid, and what the shop paid is not something the browser is
+	told. It is handed the answer instead, worked out the way the invoice will
+	work it out.
+	"""
+	employee = _me()
+	require_permission("Sales Invoice", "create")
+
+	data = frappe.parse_json(payload) if isinstance(payload, str) else (payload or {})
+	items = [row for row in (data.get("items") or []) if row.get("item_code")][:CART_LIMIT]
+	if not items or not all(used.is_used(row.get("item_code")) for row in items):
+		return {"gst": 0, "rate": 0, "total": 0, "waiting": []}
+
+	company = frappe.db.get_single_value("Global Defaults", "default_company")
+	inclusive = prices_include_tax(company)
+
+	# Before the IMEI is picked there is no cost to measure from, so the line
+	# is priced without tax and named, rather than the whole call refused.
+	ready, waiting = [], []
+	for row in items:
+		qty = flt(row.get("qty")) or 1
+		if len([s for s in (row.get("serials") or []) if s]) < qty:
+			waiting.append(row.get("item_code"))
+		else:
+			ready.append(row)
+
+	total = sum(flt(row.get("rate")) * (flt(row.get("qty")) or 1) for row in items)
+	if flt(data.get("discount_percent")):
+		discount = total * min(flt(data["discount_percent"]), 100) / 100
+	else:
+		discount = min(flt(data.get("discount_amount")), total)
+	keep = (total - discount) / total if total > 0 else 1
+
+	gst = 0.0
+	rate = 0.0
+	for row in ready:
+		code = row.get("item_code")
+		qty = flt(row.get("qty")) or 1
+		serials = [s for s in (row.get("serials") or []) if s]
+		for serial in serials:
+			# The handset has to be this counter's own before its cost is used.
+			warehouse = frappe.db.get_value("Serial No", serial, "warehouse")
+			if warehouse and frappe.db.get_value(
+					"Warehouse", warehouse, "custom_branch") != employee.branch:
+				frappe.throw(_("That handset is in another branch."),
+				             title=_("Not in this branch"))
+		price = flt(row.get("rate")) * qty * keep
+		cost, margin = used.line_margin(code, serials, qty, price)
+		if not cost:
+			waiting.append(code)
+			continue
+		line_rate = _item_gst_rate(code)
+		rate = max(rate, line_rate)
+		gst += margin * line_rate / (100 + line_rate) if inclusive \
+			else margin * line_rate / 100
+
+	price = total - discount
+	return {
+		"gst": flt(gst, 2),
+		"rate": rate,
+		"total": flt(price if inclusive else price + gst, 2),
+		"waiting": waiting,
+	}
 
 
 def _keep_counter_rates(invoice, items: list[dict]):
@@ -1466,8 +1616,16 @@ def branch_staff() -> list[dict]:
 	return out
 
 
-def print_url(invoice: str, print_format: str = "Retail Tax Invoice") -> str:
+def print_url(invoice: str, print_format: str | None = None) -> str:
 	from urllib.parse import urlencode
+
+	if not print_format:
+		# A used handset's bill goes out as its customer copy: one line, the
+		# price paid, and no working of the margin on it.
+		print_format = "Retail Tax Invoice"
+		if frappe.db.exists("Sales Invoice Item",
+		                    {"parent": invoice, "a3_is_margin_scheme": 1}):
+			print_format = "Used Device Bill"
 
 	# Held bills are drafts. Hiding the button is not enough — the address would
 	# still work if somebody kept it — so the refusal lives here too.

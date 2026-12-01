@@ -124,7 +124,13 @@ def validate_minimum_price(doc):
 
 	for row in doc.get("items") or []:
 		minimum = flt(frappe.get_cached_value("Item", row.item_code, "a3_min_selling_price"))
-		if minimum and flt(row.rate) < minimum:
+		# A used handset's line carries only what the shop paid for it — the
+		# rest is on the margin line — so its floor is measured against the
+		# price the customer is actually paying.
+		price = flt(row.rate)
+		if row.get("a3_is_margin_scheme") and flt(row.get("a3_gross_rate")):
+			price = flt(row.a3_gross_rate) / (abs(flt(row.qty)) or 1)
+		if minimum and price < minimum:
 			frappe.throw(
 				_("Row {0}: {1} cannot be sold below {2}. A Branch Manager must approve.").format(
 					row.idx, row.item_code, frappe.format_value(minimum, {"fieldtype": "Currency"})
