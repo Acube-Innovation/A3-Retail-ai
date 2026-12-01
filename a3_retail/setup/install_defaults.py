@@ -43,6 +43,7 @@ def run():
 		reports,
 		staff_portal,
 		tax,
+		whatsapp_templates,
 	)
 
 	custom_fields.run()
@@ -58,6 +59,10 @@ def run():
 	reports.run()
 	staff_portal.ensure_role()
 	staff_portal.close_desk_for_branch_roles()
+	# The message catalogue is part of the app, not something a site collects
+	# by hand. It was not seeded here before, so a restored backup came back
+	# with no templates at all and every send failed on "no template name".
+	whatsapp_templates.ensure_templates()
 	permissions.run()
 	frappe.db.commit()
 

@@ -17,7 +17,8 @@
 (function () {
 	const $ = (id) => document.getElementById(id);
 
-	const state = { branch: "", bill: {}, kinds: ["Thermal", "Label", "A4"] };
+	const state = { branch: "", bill: {}, kinds: ["Thermal", "Label", "A4"],
+	                admin: null, access: null };
 
 	function esc(v) {
 		return String(v == null ? "" : v)
@@ -195,10 +196,246 @@
 		paintBill();
 	}
 
+	// --------------------------------------------------------------- admin
+	//
+	// The owner's half of the screen. It is drawn only when the server says
+	// so, and every button behind it is checked again on the way in — a
+	// hidden panel keeps a counter from being confused, not from being
+	// naughty.
+
+	const RULE_LABELS = {
+		require_device_photos: "Photograph the device at booking",
+		require_signature: "Take the customer's signature at booking",
+		require_delivery_otp: "Ask for an OTP when handing a device back",
+		activate_communication_rules: "Send the scheduled WhatsApp reminders",
+	};
+
+	async function loadAdmin() {
+		let allowed = false;
+		try {
+			allowed = await A3.call("a3_retail.api.settings.may_administer", {});
+		} catch (err) {
+			return;                       // not an admin, and that is not an error
+		}
+		if (!allowed) return;
+
+		const [over, access] = await Promise.all([
+			A3.call("a3_retail.api.settings.admin_overview", {}),
+			A3.call("a3_retail.api.settings.till_access", {}),
+		]);
+		state.admin = over;
+		state.access = access;
+		$("admin-panel").hidden = false;
+		paintNumbering();
+		paintBranchPicker();
+		paintRules();
+		paintTillAccess();
+	}
+
+	function paintNumbering() {
+		$("numbering").innerHTML = `
+			<table class="bill-table set-table">
+				<thead><tr><th>Branch</th><th>Prefix</th><th>Next bill</th>
+					<th>Move the counter to</th><th></th></tr></thead>
+				<tbody>${state.admin.branches.map((row) => `
+					<tr data-branch="${esc(row.branch)}">
+						<td><b>${esc(row.branch)}</b><small>${esc(row.branch_code || "")}</small></td>
+						<td><input class="num-prefix" maxlength="4" size="5"
+						           value="${esc(row.invoice_prefix || "")}"
+						           placeholder="—"></td>
+						<td class="nowrap">${esc(row.next_number || "ERPNext default")}</td>
+						<td><input class="num-counter" type="number" min="1"
+						           placeholder="leave blank"></td>
+						<td><button class="btn btn-sm btn-outline num-save">Save</button></td>
+					</tr>`).join("")}</tbody>
+			</table>
+			<p class="panel-note">A counter only ever moves forward. Setting it back
+				would hand the next bill a number another bill already carries.</p>`;
+
+		$("numbering").querySelectorAll(".num-save").forEach((button) => {
+			button.addEventListener("click", () => saveNumbering(button.closest("tr")));
+		});
+	}
+
+	async function saveNumbering(row) {
+		try {
+			const out = await A3.call("a3_retail.api.settings.save_numbering", {
+				branch: row.dataset.branch,
+				prefix: row.querySelector(".num-prefix").value.trim(),
+				counter: row.querySelector(".num-counter").value.trim() || null,
+			});
+			row.children[2].textContent = out.next_number;
+			row.querySelector(".num-counter").value = "";
+			say(`${row.dataset.branch} now bills as ${out.next_number}.`, "ok");
+		} catch (err) {
+			say(A3.plain ? A3.plain(err) : String(err && err.message || err), "warn");
+		}
+	}
+
+	function paintBranchPicker() {
+		$("admin-branch").innerHTML = state.admin.branches.map((row) =>
+			`<option value="${esc(row.branch)}">${esc(row.branch)}</option>`).join("");
+		$("admin-branch").addEventListener("change", paintBranchForm);
+		paintBranchForm();
+	}
+
+	/** The one branch the admin is looking at. Everything here is a field the
+	 *  owner would otherwise have to open the desk for. */
+	function paintBranchForm() {
+		const row = state.admin.branches.find((b) => b.branch === $("admin-branch").value);
+		if (!row) return;
+		const text = (name, label, extra = "") =>
+			`<label class="field"><span>${label}</span>
+				<input data-field="${name}" value="${esc(row[name] || "")}" ${extra}></label>`;
+
+		$("branch-form").innerHTML = `
+			<div class="field-grid three">
+				<label class="field"><span>Open for business</span>
+					<select data-field="is_active">
+						<option value="1"${row.is_active ? " selected" : ""}>Open</option>
+						<option value="0"${row.is_active ? "" : " selected"}>Closed</option>
+					</select></label>
+				${text("working_hours_from", "Opens at", 'type="time"')}
+				${text("working_hours_to", "Closes at", 'type="time"')}
+			</div>
+			<div class="field-grid three">
+				<label class="field"><span>Weekly off</span>
+					<select data-field="weekly_off">${state.admin.weekdays.map((day) =>
+						`<option value="${esc(day)}"${day === (row.weekly_off || "")
+							? " selected" : ""}>${esc(day || "None")}</option>`).join("")}
+					</select></label>
+				<label class="field"><span>Branch manager</span>
+					<select data-field="branch_manager">
+						<option value="">—</option>
+						${state.admin.managers.map((m) =>
+							`<option value="${esc(m.name)}"${m.name === row.branch_manager
+								? " selected" : ""}>${esc(m.employee_name)}</option>`).join("")}
+					</select></label>
+				${text("default_tat_hours", "Default repair hours", 'type="number" min="0"')}
+			</div>
+			<div class="field-grid three">
+				${text("trade_name", "Trade name on the bill")}
+				${text("contact_no", "Phone")}
+				${text("branch_email", "Email")}
+			</div>
+			<div class="field-grid three">
+				${text("google_review_code", "Google review code")}
+				<label class="field"><span>WhatsApp — sales</span>
+					<select data-field="whatsapp_sender_sales">
+						<option value="">—</option>
+						${senderOptions(row.whatsapp_sender_sales)}</select></label>
+				<label class="field"><span>WhatsApp — service</span>
+					<select data-field="whatsapp_sender_service">
+						<option value="">—</option>
+						${senderOptions(row.whatsapp_sender_service)}</select></label>
+			</div>
+			<div class="field-grid three">
+				${text("bank_name", "Bank on the receipt")}
+				${text("bank_account_no", "Account number")}
+				${text("bank_ifsc", "IFSC")}
+			</div>
+			<label class="field"><span>Terms printed on the bill</span>
+				<textarea data-field="invoice_terms" rows="3">${esc(row.invoice_terms || "")}</textarea></label>`;
+	}
+
+	function senderOptions(selected) {
+		return (state.admin.senders || []).map((s) =>
+			`<option value="${esc(s.name)}"${s.name === selected ? " selected" : ""}>${
+				esc(s.profile_name)} (${esc(s.stream)})</option>`).join("");
+	}
+
+	async function saveBranch() {
+		const branch = $("admin-branch").value;
+		const data = {};
+		$("branch-form").querySelectorAll("[data-field]").forEach((box) => {
+			data[box.dataset.field] = box.value;
+		});
+		try {
+			await A3.call("a3_retail.api.settings.save_branch", { branch, data });
+			const row = state.admin.branches.find((b) => b.branch === branch);
+			Object.assign(row, data, { is_active: Number(data.is_active) });
+			say(`${branch} saved.`, "ok");
+		} catch (err) {
+			say(A3.plain ? A3.plain(err) : String(err && err.message || err), "warn");
+		}
+	}
+
+	function paintRules() {
+		const rules = state.admin.rules || {};
+		$("service-rules").innerHTML = Object.entries(RULE_LABELS).map(([key, label]) =>
+			`<label class="set-row"><input type="checkbox" data-rule="${key}"${
+				rules[key] ? " checked" : ""}><span>${label}</span></label>`).join("")
+			+ `<label class="field"><span>How many photos</span>
+				<input type="number" min="1" max="4" data-rule="min_photos"
+				       value="${Number(rules.min_photos) || 1}"></label>`;
+	}
+
+	async function saveRules() {
+		const data = {};
+		$("service-rules").querySelectorAll("[data-rule]").forEach((box) => {
+			data[box.dataset.rule] = box.type === "checkbox" ? (box.checked ? 1 : 0) : box.value;
+		});
+		try {
+			await A3.call("a3_retail.api.settings.save_service_rules", { data });
+			state.admin.rules = { ...state.admin.rules, ...data };
+			say("Service rules saved.", "ok");
+		} catch (err) {
+			say(A3.plain ? A3.plain(err) : String(err && err.message || err), "warn");
+		}
+	}
+
+	/** Which other tills each login may step into. The counter picks them from
+	 *  the dropdown at the top of every screen; no password is asked for, so
+	 *  this list is the permission and only the owner writes it. */
+	function paintTillAccess() {
+		const branches = state.access.branches || [];
+		$("till-access").innerHTML = `
+			<table class="bill-table set-table">
+				<thead><tr><th>Login</th><th>Its own till</th>
+					<th>Its own shop</th><th>And these</th><th></th></tr></thead>
+				<tbody>${(state.access.tills || []).map((till) => `
+					<tr data-employee="${esc(till.name)}">
+						<td><b>${esc(till.employee_name)}</b><small>${esc(till.user_id)}</small></td>
+						<td class="nowrap">${esc(till.branch)}</td>
+						<td><label class="set-row tight"><input type="checkbox" class="ta-site"${
+							till.same_site ? " checked" : ""}><span>all tills here</span></label></td>
+						<td><select class="ta-extra" multiple size="3">${branches
+							.filter((b) => b.branch !== till.branch)
+							.map((b) => `<option value="${esc(b.branch)}"${
+								till.extra.includes(b.branch) ? " selected" : ""}>${
+								esc(b.branch)}</option>`).join("")}</select></td>
+						<td><button class="btn btn-sm btn-outline ta-save">Save</button></td>
+					</tr>`).join("")}</tbody>
+			</table>`;
+
+		$("till-access").querySelectorAll(".ta-save").forEach((button) => {
+			button.addEventListener("click", () => saveAccess(button.closest("tr")));
+		});
+	}
+
+	async function saveAccess(row) {
+		const picked = [...row.querySelector(".ta-extra").selectedOptions].map((o) => o.value);
+		try {
+			const out = await A3.call("a3_retail.api.settings.save_till_access", {
+				employee: row.dataset.employee,
+				branches: picked,
+				same_site: row.querySelector(".ta-site").checked ? 1 : 0,
+			});
+			say(out.granted.length
+				? `Can now work ${out.granted.length + 1} tills.`
+				: "Back to its own till only.", "ok");
+		} catch (err) {
+			say(A3.plain ? A3.plain(err) : String(err && err.message || err), "warn");
+		}
+	}
+
 	function start(options) {
 		state.branch = options.branch;
 		$("save-bill").addEventListener("click", saveBill);
+		$("save-branch").addEventListener("click", saveBranch);
+		$("save-rules").addEventListener("click", saveRules);
 		load();
+		loadAdmin();
 	}
 
 	window.SETTINGS = { start };

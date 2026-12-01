@@ -53,6 +53,7 @@
   "device_password",
   "data_backup_required",
   "data_loss_consent",
+  "sim_tray_not_received",
   "risk_informed",
   "estimated_delivery_date",
   "condition_section",
@@ -390,8 +391,7 @@
   {
    "fieldname": "complaint_description",
    "fieldtype": "Small Text",
-   "label": "Customer Complaint",
-   "reqd": 1
+   "label": "Customer Complaint"
   },
   {
    "fieldname": "reported_issues",
@@ -439,6 +439,12 @@
    "fieldname": "data_loss_consent",
    "fieldtype": "Check",
    "label": "Customer Consented to Data Loss"
+  },
+  {
+   "fieldname": "sim_tray_not_received",
+   "fieldtype": "Check",
+   "label": "SIM Tray Not Received",
+   "description": "Noted at the counter so the bench knows the tray never arrived. It drives nothing: the accessory checklist and delivery do not read it."
   },
   {
    "fieldname": "risk_informed",
@@ -949,7 +955,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-05 09:00:00.000000",
+ "modified": "2026-12-01 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "A3 Retail Service",
  "name": "Service Job Card",

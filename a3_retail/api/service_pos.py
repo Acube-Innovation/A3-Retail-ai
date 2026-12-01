@@ -13,6 +13,8 @@ it collects what a reception counter can see and hands it to the same routines
 the desk uses (scope 3.1–3.9).
 """
 
+import re
+
 import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, nowdate
@@ -147,6 +149,40 @@ def technicians() -> list[dict]:
 # ---------------------------------------------------------------------------
 # The device
 # ---------------------------------------------------------------------------
+def job_card_for_scan(code: str, branch: str | None = None) -> str | None:
+	"""The job card a scanned code belongs to, whole number or sticker code.
+
+	The sticker's barcode does not carry the whole number. `a3_scan_code`
+	drops the `JC` and the branch — they are the same on every label a branch
+	prints — and encodes `26-00053`, which is a third fewer bars and still
+	unique within the branch. So a scan arrives as a tail, not a name, and has
+	to be matched as one.
+
+	Scoped to the branch for the same reason the rest of the screen is: two
+	branches can both have an `00053`, and the one in front of you is yours.
+	"""
+	code = (code or "").strip()
+	if not code:
+		return None
+
+	if frappe.db.exists("Service Job Card", code):
+		return code
+
+	# Only a code shaped like a tail is guessed at; an IMEI is fifteen digits
+	# and must never be read as a job card.
+	if not re.fullmatch(r"\d{2}-\d{3,6}", code):
+		return None
+
+	filters = {"name": ("like", f"%-{code}")}
+	if branch:
+		filters["branch"] = branch
+	found = frappe.get_all("Service Job Card", filters=filters, pluck="name",
+	                       order_by="creation desc", limit=2)
+	# Two matches means the code is not unique here, and picking one of them
+	# would send the counter to the wrong repair.
+	return found[0] if len(found) == 1 else None
+
+
 @frappe.whitelist()
 def device(code: str) -> dict | None:
 	"""Everything the counter should know about the handset in front of it.
@@ -160,8 +196,9 @@ def device(code: str) -> dict | None:
 	if not code:
 		return None
 
-	if frappe.db.exists("Service Job Card", code):
-		return booking(code)
+	job_card = job_card_for_scan(code, employee.branch)
+	if job_card:
+		return booking(job_card)
 
 	serial = frappe.db.get_value(
 		"Serial No", {"name": code}, ["name", "item_code", "warehouse", "a3_imei_1", "warranty_expiry_date"],
@@ -607,15 +644,13 @@ def save_booking(payload) -> dict:
 	# read back through get_password for the bench.
 	doc.device_password = (data.get("device_password") or "").strip() or None
 
-	# The tray goes in the accessory checklist rather than a box of its own, so
-	# it travels the route everything else that came in with the phone travels:
-	# delivery will not complete while anything on that list is still in the
-	# drawer, and the tray is the piece that goes missing.
-	if cint(data.get("sim_tray_received")) and not any(
-			row.accessory == "SIM Tray"
-			for row in doc.get("device_condition_checklist") or []):
-		doc.append("device_condition_checklist",
-		           {"accessory": "SIM Tray", "received": 1, "condition": "Good"})
+	# The tray is recorded and nothing more. It used to be ticked the other way
+	# round — "received" — and ticking it put SIM Tray on the accessory
+	# checklist, which delivery then refused to complete until the tray was
+	# handed back. The counter asked for the opposite question and for it to
+	# drive nothing, so the checklist is left alone: this is a note for the
+	# bench, not a gate.
+	doc.sim_tray_not_received = cint(data.get("sim_tray_not_received"))
 	doc.customer_signature = data.get("signature")
 
 	for index, photo in enumerate((data.get("photos") or [])[:4], start=1):

@@ -507,6 +507,17 @@ HR_FIELDS = {
 		_field("a3_can_switch_counter", "May Work the Other Counter", "Check", HR_MODULE,
 			insert_after="a3_is_counter_terminal",
 			description="Lets this person switch to another counter at the same site."),
+		# The checkbox above opens every till in the same shop, which is the
+		# common case and the safe one. This is for the exception the owner
+		# asks for by name — a till that must also reach a counter in another
+		# shop, or only one of the counters in its own. Written from Settings,
+		# one branch per line, and it adds to the checkbox rather than
+		# replacing it.
+		_field("a3_extra_counters", "Other Tills This Login May Work", "Small Text",
+			HR_MODULE, insert_after="a3_can_switch_counter",
+			description="One branch per line. Set from the Settings screen by "
+			            "an administrator; the till then picks these from the "
+			            "dropdown at the top without signing in again."),
 		_field("a3_hr_col_break", "", "Column Break", HR_MODULE,
 			insert_after="a3_is_incentive_eligible"),
 		_field("a3_technician_grade", "Technician Grade", "Select", HR_MODULE,

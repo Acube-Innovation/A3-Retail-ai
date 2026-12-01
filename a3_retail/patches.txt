@@ -32,3 +32,7 @@ a3_retail.patches.sales_counter_clear_of_mybillbook
 a3_retail.patches.used_mobile_group_and_series
 a3_retail.patches.sales_bill_heading_and_bank
 a3_retail.patches.till_printing_ready
+a3_retail.patches.whatsapp_back_after_the_ban
+a3_retail.patches.vellarada_branch_opens
+a3_retail.patches.vellarada_tills_can_sign_in
+a3_retail.patches.invoice_prefix_per_counter

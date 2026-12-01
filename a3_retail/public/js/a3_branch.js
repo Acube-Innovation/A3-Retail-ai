@@ -357,7 +357,37 @@ window.A3 = (function () {
 		mountMobileNav();
 		watchForDates();
 		watchNumbers();
+		mountNavShortcuts();
 	});
+
+	/* --------------------------------------------------------- nav shortcuts
+	 * The sidebar marks a screen with `data-shortcut="F2"`, and this makes that
+	 * true. Reading the keys off the markup rather than listing them here means
+	 * the badge the counter reads and the key that fires can never drift apart
+	 * — there is only one place either is written.
+	 *
+	 * One key and no modifier, like the F5 and F6 the counter already uses. A
+	 * function key carries no character, so it is safe to fire while somebody
+	 * is typing — which is the point, since that is when you want to leave.
+	 */
+	function mountNavShortcuts() {
+		const links = [...document.querySelectorAll(".side-nav a[data-shortcut]")];
+		if (!links.length) return;
+
+		const wanted = new Map();
+		links.forEach((link) => {
+			const key = (link.dataset.shortcut || "").trim().toLowerCase();
+			if (key) wanted.set(key, link.getAttribute("href"));
+		});
+
+		document.addEventListener("keydown", (event) => {
+			if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+			const href = wanted.get((event.key || "").toLowerCase());
+			if (!href) return;
+			event.preventDefault();
+			window.location = href;
+		});
+	}
 
 	/* ------------------------------------------------------------------ dates
 	 * A calendar the counter can drive with a thumb.

@@ -8,6 +8,7 @@
  "field_order": [
   "branch",
   "branch_code",
+  "invoice_prefix",
   "branch_type",
   "is_head_office",
   "is_active",
@@ -101,6 +102,13 @@
    "unique": 1,
    "in_list_view": 1,
    "description": "3-letter uppercase code used in naming series, e.g. KCH"
+  },
+  {
+   "fieldname": "invoice_prefix",
+   "fieldtype": "Data",
+   "label": "Invoice Prefix",
+   "length": 4,
+   "description": "The first part of this counter's bill numbers \u2014 PT/SL/26-27/2065. Counters that share a prefix share one running number, which is what keeps two tills of the same kind from issuing the same bill number under one GSTIN. Blank falls back to the mapping in utils/mbb_series.py."
   },
   {
    "fieldname": "branch_type",
@@ -537,7 +545,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-01 10:00:00.000000",
+ "modified": "2026-12-01 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "A3 Retail Operations",
  "name": "Branch Profile",
