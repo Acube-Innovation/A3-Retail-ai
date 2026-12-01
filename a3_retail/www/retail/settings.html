@@ -82,6 +82,17 @@
 
 				<section class="svc-panel admin-panel">
 					<div class="panel-head">
+						<h2>{{ _("Printers at each till") }}</h2>
+						<label class="field inline"><span>{{ _("Branch") }}</span>
+							<select id="pr-branch"></select></label>
+						<span class="panel-note">{{ _("Tick a printer to send its
+							jobs straight to it, with no dialogue.") }}</span>
+					</div>
+					<div id="admin-printers"></div>
+				</section>
+
+				<section class="svc-panel admin-panel">
+					<div class="panel-head">
 						<h2>{{ _("Service rules") }}</h2>
 						<span class="panel-note">{{ _("These apply at every bench.") }}</span>
 						<div class="panel-actions">

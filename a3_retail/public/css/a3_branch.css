@@ -3744,3 +3744,35 @@ body.side-collapsed .side-key { display: none; }
 .set-table select[multiple] { width: 100%; min-width: 190px; padding: 4px; }
 .set-row.tight { padding: 0; border: 0; background: none; }
 .set-row.tight span { font-size: 12.5px; }
+
+/* ------------------------------------------- which tills a login may work
+ * One card per counter login. Tick boxes rather than a <select multiple>:
+ * that asked the counter to know ctrl-click, showed three rows of ten, and
+ * threw the whole selection away on a plain click.
+ */
+.ta-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+	margin-bottom: 10px; background: #fff; }
+.ta-head { display: flex; justify-content: space-between; align-items: flex-start;
+	gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
+.ta-head small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.ta-actions { display: flex; align-items: center; gap: 12px; }
+.ta-picks { display: flex; flex-wrap: wrap; gap: 7px; }
+.ta-pick { display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+	padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px;
+	font-size: 12.5px; background: #fbfcfe; user-select: none; }
+.ta-pick:hover { background: #f3f6fb; }
+.ta-pick.is-on { background: #eff6ff; border-color: #93c5fd; font-weight: 600; }
+.ta-pick em { font-style: normal; color: var(--muted); font-size: 11px; }
+.ta-pick input { margin: 0; }
+
+/* The two numbering tables: which prefix a counter uses, and the running
+   number a series is on. Kept apart because they are different questions. */
+.set-sub { margin: 16px 0 8px; font-size: 13px; letter-spacing: .2px;
+	text-transform: uppercase; color: var(--muted); }
+.set-sub:first-child { margin-top: 0; }
+.num-with { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.num-at b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.num-shared { display: inline-block; margin-left: 8px; padding: 1px 7px;
+	border-radius: 999px; background: #fff7ed; color: #b45309;
+	font-size: 10.5px; font-weight: 700; letter-spacing: .3px;
+	text-transform: uppercase; vertical-align: middle; }

@@ -34,6 +34,7 @@ import base64
 import json
 import logging
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -49,10 +50,230 @@ QUEUE_OK = re.compile(r"^[A-Za-z0-9_.\-]{1,127}$")
 log = logging.getLogger("a3-print-agent")
 
 
+# ------------------------------------------------------------------ Windows
+#
+# The same three endpoints, driven through the Windows print spooler instead
+# of CUPS. No pywin32 and no pip install: `winspool.drv` is called straight
+# through ctypes, because a till that needs a Python package installed is a
+# till somebody has to maintain.
+#
+# Two of the three things this shop prints are already in a printer's own
+# language — ZPL for the sticker, ESC/POS for the thermal slip — and those go
+# to the spooler as RAW, which is exactly what `lp -o raw` does on Linux. The
+# A4 bill is a PDF, and Windows has no built-in way to render one to a named
+# printer, so that path looks for SumatraPDF and says so plainly when it is
+# not there rather than pretending the job went.
+
+WIN = sys.platform.startswith("win")
+
+# Where SumatraPDF usually is, if the till has it. It is a single portable
+# executable: no installer, no service, nothing to keep updated.
+SUMATRA = [
+	r"C:\Program Files\SumatraPDF\SumatraPDF.exe",
+	r"C:\Program Files (x86)\SumatraPDF\SumatraPDF.exe",
+	os.path.expandvars(r"%LOCALAPPDATA%\SumatraPDF\SumatraPDF.exe"),
+	os.path.join(os.path.dirname(os.path.abspath(__file__)), "SumatraPDF.exe"),
+]
+
+# Printer status bits worth reporting. The spooler sets many; these are the
+# ones that mean "this will not print until somebody does something".
+_WIN_BAD = {
+	0x00000001: "paused",
+	0x00000002: "error",
+	0x00000080: "paper jam",
+	0x00000100: "out of paper",
+	0x00000800: "offline",
+	0x00400000: "door open",
+	0x00000010: "out of toner",
+}
+
+
+def _win_api():
+	"""The spooler entry points, typed. Imported late so a Linux till never
+	touches any of this."""
+	import ctypes
+	from ctypes import wintypes
+
+	winspool = ctypes.WinDLL("winspool.drv")
+
+	class PRINTER_INFO_2(ctypes.Structure):
+		_fields_ = [
+			("pServerName", wintypes.LPWSTR), ("pPrinterName", wintypes.LPWSTR),
+			("pShareName", wintypes.LPWSTR), ("pPortName", wintypes.LPWSTR),
+			("pDriverName", wintypes.LPWSTR), ("pComment", wintypes.LPWSTR),
+			("pLocation", wintypes.LPWSTR), ("pDevMode", ctypes.c_void_p),
+			("pSepFile", wintypes.LPWSTR), ("pPrintProcessor", wintypes.LPWSTR),
+			("pDatatype", wintypes.LPWSTR), ("pParameters", wintypes.LPWSTR),
+			("pSecurityDescriptor", ctypes.c_void_p), ("Attributes", wintypes.DWORD),
+			("Priority", wintypes.DWORD), ("DefaultPriority", wintypes.DWORD),
+			("StartTime", wintypes.DWORD), ("UntilTime", wintypes.DWORD),
+			("Status", wintypes.DWORD), ("cJobs", wintypes.DWORD),
+			("AveragePPM", wintypes.DWORD),
+		]
+
+	class DOC_INFO_1(ctypes.Structure):
+		_fields_ = [("pDocName", wintypes.LPWSTR),
+		            ("pOutputFile", wintypes.LPWSTR),
+		            ("pDatatype", wintypes.LPWSTR)]
+
+	return ctypes, wintypes, winspool, PRINTER_INFO_2, DOC_INFO_1
+
+
+def _win_printers() -> list[dict]:
+	ctypes, wintypes, winspool, INFO2, _ = _win_api()
+
+	# EnumPrinters is asked twice: once to be told how much room it wants,
+	# then again with that much.
+	flags = 0x00000002 | 0x00000004          # LOCAL | CONNECTIONS
+	needed = wintypes.DWORD(0)
+	returned = wintypes.DWORD(0)
+	winspool.EnumPrintersW(flags, None, 2, None, 0,
+	                       ctypes.byref(needed), ctypes.byref(returned))
+	if not needed.value:
+		return []
+	buf = ctypes.create_string_buffer(needed.value)
+	if not winspool.EnumPrintersW(flags, None, 2, buf, needed.value,
+	                              ctypes.byref(needed), ctypes.byref(returned)):
+		raise RuntimeError("the Windows spooler refused to list the printers")
+
+	info = ctypes.cast(buf, ctypes.POINTER(INFO2))
+	default = _win_default()
+	out = []
+	for i in range(returned.value):
+		row = info[i]
+		name = row.pPrinterName or ""
+		if not name:
+			continue
+		trouble = [word for bit, word in _WIN_BAD.items() if row.Status & bit]
+		out.append({
+			"queue": name,
+			"state": "disabled" if trouble else "idle",
+			"detail": ", ".join(trouble) or "ready",
+			"is_default": name == default,
+			"jobs": row.cJobs,
+		})
+	return sorted(out, key=lambda p: p["queue"].lower())
+
+
+def _win_default() -> str:
+	ctypes, wintypes, winspool, _, _ = _win_api()
+	size = wintypes.DWORD(0)
+	winspool.GetDefaultPrinterW(None, ctypes.byref(size))
+	if not size.value:
+		return ""
+	buf = ctypes.create_unicode_buffer(size.value)
+	if not winspool.GetDefaultPrinterW(buf, ctypes.byref(size)):
+		return ""
+	return buf.value or ""
+
+
+def _win_send_raw(queue: str, data: bytes, title: str, copies: int) -> str:
+	"""Straight to the spooler, bytes untouched.
+
+	This is the path that matters most: a ZPL label and an ESC/POS slip are
+	the printer's own language, and anything that "renders" them would ruin
+	them. RAW is the same promise `lp -o raw` makes.
+	"""
+	return _win_send_typed(queue, data, title, copies, "RAW")
+
+
+def _win_send_typed(queue: str, data: bytes, title: str, copies: int,
+                    datatype: str) -> str:
+	"""The spooler call itself. `datatype` is RAW for a printer's own
+	language, or TEXT to let the driver lay plain text out as a page."""
+	ctypes, wintypes, winspool, _, DOC_INFO_1 = _win_api()
+
+	handle = wintypes.HANDLE()
+	if not winspool.OpenPrinterW(queue, ctypes.byref(handle), None):
+		raise LookupError(f"no printer called {queue!r} on this till")
+	try:
+		doc = DOC_INFO_1(title[:120] or "A3 Retail", None, datatype)
+		job = winspool.StartDocPrinterW(handle, 1, ctypes.byref(doc))
+		if not job:
+			raise RuntimeError("the spooler would not start the job")
+		try:
+			for _ in range(max(1, copies)):
+				if not winspool.StartPagePrinter(handle):
+					raise RuntimeError("the spooler would not start the page")
+				written = wintypes.DWORD(0)
+				if not winspool.WritePrinter(handle, data, len(data),
+				                             ctypes.byref(written)):
+					raise RuntimeError("the spooler rejected the bytes")
+				if written.value != len(data):
+					raise RuntimeError(
+						f"only {written.value} of {len(data)} bytes reached the spooler")
+				winspool.EndPagePrinter(handle)
+		finally:
+			winspool.EndDocPrinter(handle)
+		return f"{queue}-{job}"
+	finally:
+		winspool.ClosePrinter(handle)
+
+
+def _sumatra() -> str | None:
+	found = shutil.which("SumatraPDF") or shutil.which("SumatraPDF.exe")
+	if found:
+		return found
+	for path in SUMATRA:
+		if path and os.path.exists(path):
+			return path
+	return None
+
+
+def _win_send_doc(queue: str, data: bytes, title: str, copies: int) -> str:
+	"""A document to a named printer — text through the driver, PDF via
+	SumatraPDF.
+
+	**Plain text needs nothing extra.** The spooler has always been able to
+	render text through whatever driver the printer has: hand it datatype
+	TEXT and the driver does the page, the font and the margins. So an A4
+	bill sent as text prints silently on any printer Windows can see, with
+	no second program on the till.
+
+	A PDF is the other case, and Windows genuinely has no built-in way to
+	send one to a *named* printer — the shell's "print" verb opens whatever
+	application owns the file, usually with a window. SumatraPDF is the
+	usual answer there: one portable executable, no installer.
+
+	Either way nothing is guessed at. A PDF with no renderer is refused
+	rather than sent somewhere else, and the screen falls back to the
+	ordinary dialogue for that one document.
+	"""
+	if data[:4] != b"%PDF":
+		# Text, which the driver can lay out on its own.
+		return _win_send_typed(queue, data, title, copies, "TEXT")
+
+	exe = _sumatra()
+	if not exe:
+		raise RuntimeError(
+			"This till can print labels and thermal slips on its own, but an "
+			"A4 bill is a PDF and Windows cannot send one to a named printer "
+			"by itself. Put SumatraPDF.exe beside the agent (it needs no "
+			"installer) and A4 goes silently too.")
+
+	with tempfile.NamedTemporaryFile(prefix="a3print-", suffix=".pdf",
+	                                 delete=False) as f:
+		path = f.name
+		f.write(data)
+	try:
+		args = [exe, "-print-to", queue, "-silent",
+		        "-print-settings", f"{max(1, copies)}x", path]
+		done = subprocess.run(args, capture_output=True, text=True, timeout=120)
+		if done.returncode != 0:
+			raise RuntimeError(
+				(done.stderr or done.stdout or "SumatraPDF refused the job").strip())
+		return f"{queue}-sumatra"
+	finally:
+		try:
+			os.unlink(path)
+		except OSError:
+			pass
+
+
 # ---------------------------------------------------------------- the printers
 
 
-def printers() -> list[dict]:
+def _cups_printers() -> list[dict]:
 	"""Every queue on this till, with the state CUPS reports for it.
 
 	`lpstat -p` gives a line per printer that starts "printer NAME is ...";
@@ -121,23 +342,14 @@ def _looks_like(data: bytes) -> str:
 	return "txt"
 
 
-def send(queue: str, data: bytes, kind: str, title: str, copies: int) -> str:
+def _cups_send(queue: str, data: bytes, kind: str, title: str,
+               copies: int) -> str:
 	"""Hand the bytes to CUPS and give back the job id.
 
 	`kind` is "raw" for a printer's own language — ZPL for the label printer,
 	which draws its own barcode and so comes out exact — or "doc" for a PDF or
 	plain text, which the driver renders.
 	"""
-	here = {p["queue"]: p for p in printers()}
-	if queue not in here:
-		raise LookupError(f"no printer called {queue!r} on this till")
-	if here[queue]["state"] == "disabled":
-		# Queuing onto a stopped printer looks like success and is not: the
-		# jobs pile up and all print at once the moment somebody starts it.
-		raise PrinterStopped(
-			f"{queue} is stopped ({here[queue]['detail']}). "
-			"Nothing was queued.")
-
 	args = ["lp", "-d", queue, "-n", str(copies)]
 	if title:
 		args += ["-t", title[:120]]
@@ -159,6 +371,38 @@ def send(queue: str, data: bytes, kind: str, title: str, copies: int) -> str:
 			os.unlink(path)
 		except OSError:
 			pass
+
+
+
+# ------------------------------------------------------------- either way
+
+
+def printers() -> list[dict]:
+	"""Every queue this till can print to, however the machine lists them."""
+	return _win_printers() if WIN else _cups_printers()
+
+
+def send(queue: str, data: bytes, kind: str, title: str, copies: int) -> str:
+	"""Hand the bytes to the spooler and give back the job id.
+
+	`kind` is "raw" for a printer's own language — ZPL for the label printer,
+	which draws its own barcode and so comes out exact, and ESC/POS for the
+	thermal slip — or "doc" for a PDF, which the driver renders.
+	"""
+	here = {p["queue"]: p for p in printers()}
+	if queue not in here:
+		raise LookupError(f"no printer called {queue!r} on this till")
+	if here[queue]["state"] == "disabled":
+		# Queuing onto a stopped printer looks like success and is not: the
+		# jobs pile up and all print at once the moment somebody starts it.
+		raise PrinterStopped(
+			f"{queue} is stopped ({here[queue]['detail']}). Nothing was queued.")
+
+	if not WIN:
+		return _cups_send(queue, data, kind, title, copies)
+	if kind == "raw":
+		return _win_send_raw(queue, data, title, copies)
+	return _win_send_doc(queue, data, title, copies)
 
 
 def _run(args: list[str]) -> str:
@@ -234,8 +478,10 @@ class Handler(BaseHTTPRequestHandler):
 			return self._reply(403, {"error": "this site may not use this printer"})
 		path = self.path.split("?", 1)[0].rstrip("/") or "/"
 		if path == "/ping":
+			# `os.uname` is Unix-only and would make /ping throw on Windows,
+			# which is the first thing the screen calls.
 			return self._reply(200, {"agent": "a3-print-agent", "version": VERSION,
-			                         "host": os.uname().nodename}, origin)
+			                         "host": platform.node()}, origin)
 		if path == "/printers":
 			try:
 				return self._reply(200, {"printers": printers()}, origin)
@@ -312,7 +558,15 @@ def main(argv=None):
 	args = parser.parse_args(argv)
 
 	logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-	if not shutil.which("lp") or not shutil.which("lpstat"):
+	if WIN:
+		# Nothing to check for: the spooler is part of Windows. Say what the
+		# till can do, because A4 is the one that needs a hand.
+		if not _sumatra():
+			log.warning("SumatraPDF was not found. Labels, thermal slips and "
+			            "anything sent as plain text print silently anyway — "
+			            "only a PDF needs it. Put SumatraPDF.exe beside this "
+			            "file if you want the designed A4 sheet.")
+	elif not shutil.which("lp") or not shutil.which("lpstat"):
 		log.error("CUPS is not installed on this till — `lp` and `lpstat` are missing")
 		return 2
 

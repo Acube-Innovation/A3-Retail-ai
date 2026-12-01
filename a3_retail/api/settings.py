@@ -293,6 +293,7 @@ def admin_overview() -> dict:
 
 	return {
 		"branches": branches,
+		"series": _series_in_use(branches),
 		"rules": {key: cint(rules.get(key)) if key != "min_photos"
 		          else (cint(rules.get(key)) or 1) for key in SERVICE_RULES},
 		"managers": frappe.get_all("Employee", filters={"status": "Active"},
@@ -304,6 +305,39 @@ def admin_overview() -> dict:
 		"weekdays": ["", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday",
 		             "Friday", "Saturday"],
 	}
+
+
+def _series_in_use(branches: list[dict]) -> list[dict]:
+	"""The running numbers, one row each, with who shares them.
+
+	A counter belongs to a *series*, not to a branch — Sales PSLA, Sales UK
+	and Sales VLD are all on `PT/SL/26-27/`, and there is one number behind
+	all three. Listing it per branch invites somebody to set "Sales UK's
+	counter" without realising they have just moved Parassala's too, so it
+	is listed per series with the counters that share it named.
+	"""
+	from a3_retail.utils.mbb_series import FY
+
+	grouped: dict[str, list[str]] = {}
+	for row in branches:
+		prefix = (row.get("invoice_prefix") or "").strip()
+		if prefix:
+			grouped.setdefault(prefix, []).append(row["branch"])
+
+	out = []
+	for prefix, shared in sorted(grouped.items()):
+		series = f"{prefix}/SL/{FY}/"
+		current = frappe.db.sql("select current from tabSeries where name = %s", series)
+		at = int(current[0][0] or 0) if current else 0
+		out.append({
+			"prefix": prefix,
+			"series": series,
+			"current": at,
+			"next_number": f"{series}{at + 1}",
+			"branches": sorted(shared),
+			"shared": len(shared) > 1,
+		})
+	return out
 
 
 def _clock(value) -> str:
@@ -331,11 +365,11 @@ def _next_number(prefix: str | None) -> str:
 
 @frappe.whitelist()
 def save_numbering(branch: str, prefix: str, counter=None) -> dict:
-	"""Set a counter's bill prefix, and optionally where its numbering is up to.
+	"""Put one counter on a prefix.
 
-	The counter only ever goes **up**. Lowering it would hand the next bill a
-	number some existing bill already carries, and two bills with one number
-	under one GSTIN is the thing this whole series arrangement exists to stop.
+	`counter` is still accepted so an older screen keeps working, but the
+	running number belongs to the series rather than to this branch — see
+	`save_counter`.
 	"""
 	require_role("A3 Retail Admin")
 	_admin()
@@ -357,7 +391,46 @@ def save_numbering(branch: str, prefix: str, counter=None) -> dict:
 	frappe.clear_cache(doctype="Branch Profile")
 	frappe.db.commit()
 	return {"branch": branch, "prefix": prefix, "next_number": _next_number(prefix),
-	        "counter_raised": raised}
+	        "counter_raised": raised,
+	        "now_sharing": _sharing(prefix, branch)}
+
+
+def _sharing(prefix: str, besides: str) -> list[str]:
+	"""The other counters this one has just joined on the same number."""
+	return sorted(row.branch for row in frappe.get_all(
+		"Branch Profile", filters={"invoice_prefix": prefix}, fields=["branch"])
+		if row.branch != besides)
+
+
+@frappe.whitelist()
+def save_counter(prefix: str, current) -> dict:
+	"""Move a series' running number on.
+
+	It only ever goes **up**. Lowering it would hand the next bill a number
+	some existing bill already carries, and two bills with one number under
+	one GSTIN is the thing this whole arrangement exists to stop.
+
+	Named by series rather than by branch on purpose: several counters can be
+	on one number, and the answer comes back saying which, so the person who
+	moved it finds out at once rather than from an auditor.
+	"""
+	require_role("A3 Retail Admin")
+	_admin()
+
+	prefix = (prefix or "").strip().upper()
+	if not re.match(PREFIX_SHAPE, prefix):
+		frappe.throw(_("A prefix is two to four letters, like PT or SV."),
+		             title=_("That is not a prefix"))
+
+	affected = sorted(frappe.get_all("Branch Profile",
+	                                 filters={"invoice_prefix": prefix}, pluck="branch"))
+	if not affected:
+		frappe.throw(_("No counter is on {0}.").format(prefix))
+
+	_raise_counter(prefix, cint(current))
+	frappe.db.commit()
+	return {"prefix": prefix, "next_number": _next_number(prefix),
+	        "current": cint(current), "branches": affected}
 
 
 def _raise_counter(prefix: str, wanted: int) -> bool:
@@ -435,9 +508,14 @@ def till_access() -> dict:
 	require_role("A3 Retail Admin")
 	_admin()
 
+	# Only the shared counter logins. A member of staff signs in as themselves
+	# and works where they are posted; it is the till — the keyboard on the
+	# counter — that sometimes has to be two counters at once. Listing
+	# twenty-seven people to find seven tills is what made this unreadable.
 	tills = frappe.get_all(
 		"Employee",
-		filters={"status": "Active", "user_id": ["is", "set"], "branch": ["is", "set"]},
+		filters={"status": "Active", "user_id": ["is", "set"], "branch": ["is", "set"],
+		         "a3_is_counter_terminal": 1},
 		fields=["name", "employee_name", "user_id", "branch",
 		        "a3_can_switch_counter", "a3_extra_counters"],
 		order_by="branch, employee_name")
@@ -497,3 +575,117 @@ def save_till_access(employee: str, branches=None, same_site=None) -> dict:
 	frappe.db.commit()
 	return {"employee": employee, "granted": keep,
 	        "dropped": sorted(set(wanted) - set(keep))}
+
+
+# ------------------------------------------------------- printers, as admin
+#
+# A queue name only means something on the machine the printer is plugged
+# into, and no browser can see another machine's printers. So the two halves
+# meet in the middle: each till reports what its own helper can see, and the
+# owner — who can reach every branch but no till but their own — assigns the
+# types from that list.
+
+SEEN_FOR = 60 * 60 * 24 * 30      # a month: long enough that a till which is
+                                  # off for a fortnight is still in the list
+_SEEN_KEY = "a3_seen_printers"
+
+
+@frappe.whitelist()
+def seen_printers(queues=None, till: str | None = None) -> dict:
+	"""A till says which printers its helper can see.
+
+	Called by the Settings screen on the till itself, because that is the
+	only place the answer exists. Nothing is trusted from it beyond a list
+	of names: it is a convenience so the owner picks from a list instead of
+	copying a Windows printer name down the phone.
+	"""
+	me = _me()
+	names = parse_payload(queues) if isinstance(queues, str) else (queues or [])
+	if isinstance(names, dict):
+		names = names.get("queues") or []
+
+	clean = sorted({str(q).strip() for q in names
+	                if str(q).strip() and len(str(q).strip()) <= 127})
+	frappe.cache().hset(_SEEN_KEY, me.branch, {
+		"queues": clean,
+		"till": (till or "").strip()[:120],
+		"when": frappe.utils.now(),
+	})
+	frappe.cache().expire(_SEEN_KEY, SEEN_FOR)
+	return {"branch": me.branch, "queues": clean}
+
+
+def _seen(branch: str) -> dict:
+	return frappe.cache().hget(_SEEN_KEY, branch) or {"queues": [], "till": "", "when": ""}
+
+
+@frappe.whitelist()
+def admin_printers(branch: str) -> dict:
+	"""Every printer set up at a branch, and what its till last reported."""
+	require_role("A3 Retail Admin")
+	_admin()
+	if not frappe.db.exists("Branch Profile", {"branch": branch}):
+		frappe.throw(_("There is no branch called {0}.").format(branch))
+	return {"branch": branch, "printers": _printers(branch),
+	        "kinds": list(KINDS), "seen": _seen(branch)}
+
+
+@frappe.whitelist()
+def save_admin_printer(branch: str, data) -> dict:
+	"""Add or change a printer at any branch.
+
+	The same rules `save_printer` applies to a till's own printers, with the
+	branch taken from the argument instead of from who is asking — which is
+	the whole difference between the owner and a counter.
+	"""
+	require_role("A3 Retail Admin")
+	_admin()
+	fields = parse_payload(data)
+	name = (fields.get("name") or "").strip()
+
+	if name:
+		doc = frappe.get_doc("Branch Printer", name)
+		if doc.branch != branch:
+			frappe.throw(_("That printer belongs to {0}.").format(doc.branch))
+	else:
+		doc = frappe.new_doc("Branch Printer")
+		doc.branch = branch
+
+	doc.printer_label = (fields.get("printer_label") or "").strip()
+	doc.queue = (fields.get("queue") or "").strip()
+	doc.printer_type = fields.get("printer_type")
+	if doc.printer_type not in KINDS:
+		frappe.throw(_("Say whether this is a thermal, label or A4 printer."),
+		             title=_("Which kind?"))
+	if not doc.printer_label:
+		frappe.throw(_("Give the printer a name the counter will recognise."),
+		             title=_("Name it"))
+	if not doc.queue:
+		frappe.throw(_("Name the printer as Windows calls it."),
+		             title=_("Which printer?"))
+
+	doc.direct_print = cint(fields.get("direct_print"))
+	doc.send_raw = cint(fields.get("send_raw"))
+	doc.is_active = cint(fields.get("is_active", 1))
+	doc.is_default = cint(fields.get("is_default"))
+	doc.copies = max(1, min(10, cint(fields.get("copies") or 1)))
+	doc.till = (fields.get("till") or "").strip()[:120]
+	doc.paper_size = (fields.get("paper_size") or "").strip()
+	doc.notes = (fields.get("notes") or "").strip()
+
+	doc.flags.ignore_permissions = True
+	doc.save(ignore_permissions=True)
+	frappe.db.commit()
+	return {"name": doc.name, "printers": _printers(branch)}
+
+
+@frappe.whitelist()
+def remove_admin_printer(name: str) -> dict:
+	require_role("A3 Retail Admin")
+	_admin()
+	branch = frappe.db.get_value("Branch Printer", name, "branch")
+	if not branch:
+		frappe.throw(_("There is no such printer."))
+	frappe.delete_doc("Branch Printer", name, ignore_permissions=True)
+	frappe.db.commit()
+	return {"printers": _printers(branch)}

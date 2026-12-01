@@ -2,17 +2,22 @@
 /**
  * Settings for one branch: how this till prints, and what goes on the bill.
  *
- * Printing asks two things and no more. Chrome started with --kiosk-printing
- * sends every job straight to the machine's default printer without asking,
- * so the app never needs that printer's name — only whether this till prints
- * silently at all, and what kind of thing its default printer is. From those
- * two, every screen knows which document can come out by itself here and
- * which still needs a dialogue.
+ * The screen has two halves, and they answer different questions.
  *
- * Both answers are kept on the machine, because both are facts about one
- * computer: how its Chrome was launched, and which printer Windows calls the
- * default. The server cannot know either, and a second place to record them
- * would only be a second place to get them wrong.
+ * **The counter's half** asks two things and no more. Chrome started with
+ * --kiosk-printing sends every job straight to the machine's default printer
+ * without asking, so that path never needs the printer's name — only whether
+ * this till prints silently at all, and what kind of thing its default
+ * printer is. Both are kept on the machine, because both are facts about one
+ * computer: how its Chrome was launched, and what Windows calls the default.
+ *
+ * **The owner's half** is only drawn for an administrator, and it does ask
+ * for names — because with the print helper running a *named* queue is the
+ * whole mechanism. It is what lets a sticker go to the label printer and a
+ * bill to the A4 in the same breath, which the default-printer route can
+ * never do. The names themselves come from each till: only that machine can
+ * see what is plugged into it, so it reports them when Settings is opened
+ * there and the owner assigns the types from the list.
  */
 (function () {
 	const $ = (id) => document.getElementById(id);
@@ -230,31 +235,184 @@
 		paintBranchPicker();
 		paintRules();
 		paintTillAccess();
+		paintPrinterPicker();
 	}
 
+	// ----------------------------------------------- printers, as the owner
+	//
+	// A queue name only means something on the machine the printer is
+	// plugged into, and no browser can see another machine's printers. So
+	// the owner picks from what that till last reported about itself, and
+	// can still type a name for a till that has not been opened yet.
+
+	function paintPrinterPicker() {
+		const picker = $("pr-branch");
+		picker.innerHTML = state.admin.branches.map((row) =>
+			`<option value="${esc(row.branch)}">${esc(row.branch)}</option>`).join("");
+		picker.addEventListener("change", loadPrinters);
+		loadPrinters();
+	}
+
+	async function loadPrinters() {
+		const branch = $("pr-branch").value;
+		try {
+			state.printers = await A3.call("a3_retail.api.settings.admin_printers",
+			                               { branch });
+			paintPrinters();
+		} catch (err) {
+			say(A3.plain ? A3.plain(err) : String(err && err.message || err), "warn");
+		}
+	}
+
+	function paintPrinters() {
+		const data = state.printers;
+		const seen = (data.seen && data.seen.queues) || [];
+		const rows = data.printers || [];
+
+		$("admin-printers").innerHTML = `
+			<table class="bill-table set-table">
+				<thead><tr><th>What it is called</th><th>Kind</th>
+					<th>Printer name on that computer</th><th>Till</th>
+					<th>Silent</th><th>Copies</th><th></th></tr></thead>
+				<tbody>${rows.map((row) => printerRow(row, seen)).join("")
+					+ printerRow({}, seen)}</tbody>
+			</table>
+			<datalist id="pr-seen">${seen.map((q) =>
+				`<option value="${esc(q)}"></option>`).join("")}</datalist>
+			<p class="panel-note">${seen.length
+				? `That till last reported ${seen.length} printer(s)`
+					+ (data.seen.when ? ` on ${esc(String(data.seen.when).slice(0, 16))}` : "")
+					+ ". Type a name if the one you want is not listed."
+				: "That till has not reported its printers yet — it does so when "
+					+ "somebody opens Settings on the machine itself, with the "
+					+ "print helper running. Until then, type the name exactly "
+					+ "as Windows shows it."}</p>`;
+
+		$("admin-printers").querySelectorAll(".pr-save").forEach((b) =>
+			b.addEventListener("click", () => savePrinter(b.closest("tr"))));
+		$("admin-printers").querySelectorAll(".pr-del").forEach((b) =>
+			b.addEventListener("click", () => removePrinter(b.closest("tr"))));
+	}
+
+	function printerRow(row, seen) {
+		const kinds = (state.printers.kinds || ["Thermal", "Label", "A4"]);
+		const isNew = !row.name;
+		return `<tr data-name="${esc(row.name || "")}"${isNew ? ' class="pr-new"' : ""}>
+			<td><input class="pr-label" value="${esc(row.printer_label || "")}"
+			           placeholder="${isNew ? "add one…" : ""}"></td>
+			<td><select class="pr-kind">${kinds.map((k) =>
+				`<option value="${esc(k)}"${k === row.printer_type ? " selected" : ""}>${
+					esc(k)}</option>`).join("")}</select></td>
+			<td><input class="pr-queue" list="pr-seen" value="${esc(row.queue || "")}"
+			           placeholder="as Windows names it"></td>
+			<td><input class="pr-till" value="${esc(row.till || "")}"
+			           placeholder="any"></td>
+			<td><label class="set-row tight"><input type="checkbox" class="pr-direct"${
+				row.direct_print ? " checked" : ""}><span>no dialogue</span></label></td>
+			<td><input class="pr-copies" type="number" min="1" max="10"
+			           value="${Number(row.copies) || 1}"></td>
+			<td class="nowrap"><button class="btn btn-sm btn-outline pr-save">Save</button>${
+				isNew ? "" : '<button class="btn btn-sm btn-quiet pr-del">Remove</button>'}</td>
+		</tr>`;
+	}
+
+	async function savePrinter(row) {
+		const kind = row.querySelector(".pr-kind").value;
+		try {
+			await A3.call("a3_retail.api.settings.save_admin_printer", {
+				branch: $("pr-branch").value,
+				data: {
+					name: row.dataset.name || "",
+					printer_label: row.querySelector(".pr-label").value.trim(),
+					printer_type: kind,
+					queue: row.querySelector(".pr-queue").value.trim(),
+					till: row.querySelector(".pr-till").value.trim(),
+					direct_print: row.querySelector(".pr-direct").checked ? 1 : 0,
+					copies: row.querySelector(".pr-copies").value,
+					// A sticker and a thermal slip are the printer's own
+					// language; an A4 sheet is a document the driver lays out.
+					send_raw: kind === "A4" ? 0 : 1,
+					is_active: 1,
+				},
+			});
+			say("Saved.", "ok");
+			loadPrinters();
+		} catch (err) {
+			say(A3.plain ? A3.plain(err) : String(err && err.message || err), "warn");
+		}
+	}
+
+	async function removePrinter(row) {
+		try {
+			await A3.call("a3_retail.api.settings.remove_admin_printer",
+			              { name: row.dataset.name });
+			say("Removed.", "ok");
+			loadPrinters();
+		} catch (err) {
+			say(A3.plain ? A3.plain(err) : String(err && err.message || err), "warn");
+		}
+	}
+
+	/** Two questions, asked separately, because they have different answers.
+	 *
+	 *  Which prefix a counter uses is about that counter. The running number
+	 *  is about the *series*, and several counters can be on one — Sales
+	 *  PSLA, Sales UK and Sales VLD all bill on `PT/SL/26-27/`. Listed per
+	 *  branch, somebody sets "Sales UK's counter" without realising they
+	 *  have moved Parassala's too, so the number is listed per series with
+	 *  the counters sharing it named on the row.
+	 */
 	function paintNumbering() {
 		$("numbering").innerHTML = `
+			<h3 class="set-sub">Which prefix each counter bills on</h3>
 			<table class="bill-table set-table">
-				<thead><tr><th>Branch</th><th>Prefix</th><th>Next bill</th>
-					<th>Move the counter to</th><th></th></tr></thead>
+				<thead><tr><th>Counter</th><th>Prefix</th><th>Shares its number with</th>
+					<th></th></tr></thead>
 				<tbody>${state.admin.branches.map((row) => `
 					<tr data-branch="${esc(row.branch)}">
 						<td><b>${esc(row.branch)}</b><small>${esc(row.branch_code || "")}</small></td>
 						<td><input class="num-prefix" maxlength="4" size="5"
 						           value="${esc(row.invoice_prefix || "")}"
 						           placeholder="—"></td>
-						<td class="nowrap">${esc(row.next_number || "ERPNext default")}</td>
-						<td><input class="num-counter" type="number" min="1"
-						           placeholder="leave blank"></td>
+						<td class="num-with">${esc(sharedWith(row))}</td>
 						<td><button class="btn btn-sm btn-outline num-save">Save</button></td>
 					</tr>`).join("")}</tbody>
 			</table>
+
+			<h3 class="set-sub">The running numbers</h3>
+			<table class="bill-table set-table">
+				<thead><tr><th>Series</th><th>Used by</th><th>Counter is at</th>
+					<th>Next bill</th><th>Move it to</th><th></th></tr></thead>
+				<tbody>${(state.admin.series || []).map((row) => `
+					<tr data-prefix="${esc(row.prefix)}">
+						<td><b>${esc(row.series)}</b>${row.shared
+							? '<small class="num-shared">shared</small>' : ""}</td>
+						<td class="num-with">${row.branches.map(esc).join("<br>")}</td>
+						<td class="num-at"><b>${row.current}</b></td>
+						<td class="nowrap num-next">${esc(row.next_number)}</td>
+						<td><input class="num-counter" type="number" min="1"
+						           placeholder="${row.current + 1}"></td>
+						<td><button class="btn btn-sm btn-outline ctr-save">Save</button></td>
+					</tr>`).join("")}</tbody>
+			</table>
 			<p class="panel-note">A counter only ever moves forward. Setting it back
-				would hand the next bill a number another bill already carries.</p>`;
+				would hand the next bill a number another bill already carries — and
+				where a series is shared, moving it moves every counter on it.</p>`;
 
 		$("numbering").querySelectorAll(".num-save").forEach((button) => {
 			button.addEventListener("click", () => saveNumbering(button.closest("tr")));
 		});
+		$("numbering").querySelectorAll(".ctr-save").forEach((button) => {
+			button.addEventListener("click", () => saveCounter(button.closest("tr")));
+		});
+	}
+
+	function sharedWith(row) {
+		if (!row.invoice_prefix) return "—";
+		const others = state.admin.branches
+			.filter((b) => b.invoice_prefix === row.invoice_prefix && b.branch !== row.branch)
+			.map((b) => b.branch_code || b.branch);
+		return others.length ? others.join(", ") : "nobody — its own number";
 	}
 
 	async function saveNumbering(row) {
@@ -262,14 +420,41 @@
 			const out = await A3.call("a3_retail.api.settings.save_numbering", {
 				branch: row.dataset.branch,
 				prefix: row.querySelector(".num-prefix").value.trim(),
-				counter: row.querySelector(".num-counter").value.trim() || null,
 			});
-			row.children[2].textContent = out.next_number;
-			row.querySelector(".num-counter").value = "";
-			say(`${row.dataset.branch} now bills as ${out.next_number}.`, "ok");
+			const branch = state.admin.branches.find((b) => b.branch === row.dataset.branch);
+			branch.invoice_prefix = out.prefix;
+			branch.next_number = out.next_number;
+			say(out.now_sharing.length
+				? `${row.dataset.branch} now shares a number with ${out.now_sharing.join(", ")}.`
+				: `${row.dataset.branch} bills as ${out.next_number}.`, "ok");
+			await refreshAdmin();
 		} catch (err) {
 			say(A3.plain ? A3.plain(err) : String(err && err.message || err), "warn");
 		}
+	}
+
+	async function saveCounter(row) {
+		const wanted = row.querySelector(".num-counter").value.trim();
+		if (!wanted) return say("Type the number to move it to.", "warn");
+		try {
+			const out = await A3.call("a3_retail.api.settings.save_counter", {
+				prefix: row.dataset.prefix, current: wanted,
+			});
+			row.querySelector(".num-at").innerHTML = `<b>${out.current}</b>`;
+			row.querySelector(".num-next").textContent = out.next_number;
+			row.querySelector(".num-counter").value = "";
+			say(out.branches.length > 1
+				? `${out.prefix} moved — ${out.branches.join(", ")} all bill from ${out.next_number}.`
+				: `Next bill is ${out.next_number}.`, "ok");
+		} catch (err) {
+			say(A3.plain ? A3.plain(err) : String(err && err.message || err), "warn");
+		}
+	}
+
+	/** Re-read after a prefix change: who shares what has just moved. */
+	async function refreshAdmin() {
+		state.admin = await A3.call("a3_retail.api.settings.admin_overview", {});
+		paintNumbering();
 	}
 
 	function paintBranchPicker() {
@@ -387,34 +572,63 @@
 	/** Which other tills each login may step into. The counter picks them from
 	 *  the dropdown at the top of every screen; no password is asked for, so
 	 *  this list is the permission and only the owner writes it. */
+	/** One card per till, with the other counters as tick boxes.
+	 *
+	 *  This was a `<select multiple>`, which asks the counter to know that
+	 *  ctrl-click adds and a plain click throws the rest away — and shows
+	 *  three of ten rows while it does. Tick boxes say what is on at a
+	 *  glance and cannot lose a selection by being clicked wrong.
+	 */
 	function paintTillAccess() {
 		const branches = state.access.branches || [];
-		$("till-access").innerHTML = `
-			<table class="bill-table set-table">
-				<thead><tr><th>Login</th><th>Its own till</th>
-					<th>Its own shop</th><th>And these</th><th></th></tr></thead>
-				<tbody>${(state.access.tills || []).map((till) => `
-					<tr data-employee="${esc(till.name)}">
-						<td><b>${esc(till.employee_name)}</b><small>${esc(till.user_id)}</small></td>
-						<td class="nowrap">${esc(till.branch)}</td>
-						<td><label class="set-row tight"><input type="checkbox" class="ta-site"${
-							till.same_site ? " checked" : ""}><span>all tills here</span></label></td>
-						<td><select class="ta-extra" multiple size="3">${branches
-							.filter((b) => b.branch !== till.branch)
-							.map((b) => `<option value="${esc(b.branch)}"${
-								till.extra.includes(b.branch) ? " selected" : ""}>${
-								esc(b.branch)}</option>`).join("")}</select></td>
-						<td><button class="btn btn-sm btn-outline ta-save">Save</button></td>
-					</tr>`).join("")}</tbody>
-			</table>`;
+		const tills = state.access.tills || [];
+
+		if (!tills.length) {
+			$("till-access").innerHTML =
+				'<p class="panel-note">No counter logins on this site yet.</p>';
+			return;
+		}
+
+		$("till-access").innerHTML = tills.map((till) => `
+			<div class="ta-card" data-employee="${esc(till.name)}">
+				<div class="ta-head">
+					<div>
+						<b>${esc(till.employee_name)}</b>
+						<small>${esc(till.user_id)} · its own counter is
+							${esc(till.branch)}</small>
+					</div>
+					<div class="ta-actions">
+						<label class="set-row tight"><input type="checkbox" class="ta-site"${
+							till.same_site ? " checked" : ""}>
+							<span>every till in its own shop</span></label>
+						<button class="btn btn-sm btn-outline ta-save">Save</button>
+					</div>
+				</div>
+				<div class="ta-picks">${branches
+					.filter((b) => b.branch !== till.branch)
+					.map((b) => `
+						<label class="ta-pick${till.extra.includes(b.branch) ? " is-on" : ""}">
+							<input type="checkbox" value="${esc(b.branch)}"${
+								till.extra.includes(b.branch) ? " checked" : ""}>
+							<span>${esc(b.branch)}</span>
+							<em>${esc(b.branch_code || "")}</em></label>`).join("")}
+				</div>
+			</div>`).join("");
 
 		$("till-access").querySelectorAll(".ta-save").forEach((button) => {
-			button.addEventListener("click", () => saveAccess(button.closest("tr")));
+			button.addEventListener("click", () => saveAccess(button.closest(".ta-card")));
+		});
+		// The tick is the state; the card just shows it more loudly.
+		$("till-access").querySelectorAll(".ta-pick input").forEach((box) => {
+			box.addEventListener("change", () => {
+				box.closest(".ta-pick").classList.toggle("is-on", box.checked);
+			});
 		});
 	}
 
 	async function saveAccess(row) {
-		const picked = [...row.querySelector(".ta-extra").selectedOptions].map((o) => o.value);
+		const picked = [...row.querySelectorAll(".ta-picks input:checked")]
+			.map((box) => box.value);
 		try {
 			const out = await A3.call("a3_retail.api.settings.save_till_access", {
 				employee: row.dataset.employee,
@@ -432,10 +646,32 @@
 	function start(options) {
 		state.branch = options.branch;
 		$("save-bill").addEventListener("click", saveBill);
+		reportMyPrinters();
 		$("save-branch").addEventListener("click", saveBranch);
 		$("save-rules").addEventListener("click", saveRules);
 		load();
 		loadAdmin();
+	}
+
+	/** Tell the server what this till's helper can see.
+	 *
+	 *  This is the only place the answer exists — the owner's browser cannot
+	 *  reach this machine's printers, and nor can the server. Opening
+	 *  Settings on a till is therefore what puts its printer names in front
+	 *  of whoever sets them up.
+	 */
+	async function reportMyPrinters() {
+		try {
+			const queues = await A3.agentPrinters();
+			if (!queues || !queues.length) return;
+			await A3.call("a3_retail.api.settings.seen_printers", {
+				queues: queues.map((p) => p.queue),
+				till: (navigator.userAgentData && navigator.userAgentData.platform)
+					|| navigator.platform || "",
+			});
+		} catch (err) {
+			/* no helper on this till, which is a normal state of affairs */
+		}
 	}
 
 	window.SETTINGS = { start };
