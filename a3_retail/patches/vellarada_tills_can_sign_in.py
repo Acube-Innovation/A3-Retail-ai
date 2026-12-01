@@ -126,6 +126,11 @@ def _employee(login: str, spec: dict, company: str):
 	doc.date_of_joining = (like or {}).get("date_of_joining") or frappe.utils.nowdate()
 	if (like or {}).get("holiday_list"):
 		doc.holiday_list = like["holiday_list"]
+	# A shared counter login, not a member of staff. The flag keeps it out of
+	# the salesman list and off incentives, and it is what Settings filters on
+	# to show tills rather than people.
+	if doc.meta.has_field("a3_is_counter_terminal"):
+		doc.a3_is_counter_terminal = 1
 	doc.flags.ignore_permissions = True
 	doc.insert(ignore_permissions=True)
 

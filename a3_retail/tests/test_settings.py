@@ -172,22 +172,40 @@ class TestATillWithNoHelperStillWorks(FrappeTestCase):
 		                "the last thing printDoc does, when nothing else "
 		                "applied, is open the dialogue")
 
-	def test_the_screen_never_asks_for_a_printer_name(self):
+	def test_the_till_s_own_section_still_asks_only_what_kind(self):
 		"""Under kiosk printing the name is Windows' business: the till has
 		one default printer and the app only needs to know what kind of thing
-		it is. A name would be a second place to get it wrong, and the one
-		that mattered would still be the operating system's."""
+		it is.
+
+		That holds for the counter's half of the screen and no longer for the
+		owner's. With the print helper running, a *named* queue is the whole
+		mechanism — it is what lets a sticker and a bill go to two different
+		printers at once — so the admin panel does ask for names.
+		"""
 		js = _source("public", "js", "a3_settings.js")
-		self.assertNotIn("pf-queue", js)
-		self.assertNotIn("printer_label", js)
-		self.assertIn("kiosk-kind", js,
-		              "the kind is the only thing the screen asks about a printer")
+		own = js[:js.index("// --------------------------------------------------------------- admin")]
+		self.assertNotIn("pf-queue", own)
+		self.assertNotIn("printer_label", own)
+		self.assertIn("kiosk-kind", own,
+		              "the kind is the only thing the till asks about its own printer")
+
+	def test_the_owner_s_section_does_ask_for_the_name(self):
+		js = _source("public", "js", "a3_settings.js")
+		admin = js[js.index("// --------------------------------------------------------------- admin"):]
+		self.assertIn("printer_label", admin)
+		self.assertIn("pr-queue", admin)
+		self.assertIn("direct_print", admin,
+		              "which printers go without a dialogue is the point of it")
 
 	def test_the_helper_is_never_waited_on_for_long(self):
-		"""The settings screen no longer talks to the helper at all, so the
-		only place that waits on it is the print path."""
-		self.assertNotIn("AGENT_WAIT", _source("public", "js", "a3_settings.js"))
+		"""The settings screen asks the helper one thing — what printers this
+		machine has, so the owner can assign them — and that ask is bounded
+		like every other."""
 		js = _source("public", "js", "a3_branch.js")
+		block = js[js.index("async function agentPrinters()"):]
+		block = block[:block.index("\n\t/**")]
+		self.assertIn("AbortController", block)
+		self.assertIn("stop.abort()", block)
 		self.assertIn("AbortController", js)
 		self.assertIn("stop.abort()", js,
 		              "a till with no helper must not hang on every print")

@@ -1078,6 +1078,30 @@ window.A3 = (function () {
 		return hostPromise;
 	}
 
+	/** What the helper on *this* machine says is plugged into it.
+	 *
+	 *  Only this browser can ask: the server cannot reach a till, and nor
+	 *  can the owner's browser in another shop. So the Settings screen asks
+	 *  here and reports the answer up, which is how a printer name gets in
+	 *  front of whoever assigns the types.
+	 */
+	async function agentPrinters() {
+		const stop = new AbortController();
+		const timer = setTimeout(() => stop.abort(), 3000);
+		try {
+			const res = await fetch(PRINT_AGENT + "/printers",
+				{ mode: "cors", signal: stop.signal });
+			if (!res.ok) { agentDown = res.status === 403; return []; }
+			const body = await res.json();
+			return (body && body.printers) || [];
+		} catch (err) {
+			agentDown = true;
+			return [];
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
 	/**
 	 * Print a document on this branch's printer of a given kind, silently.
 	 *
@@ -1427,7 +1451,7 @@ window.A3 = (function () {
 		call, login, logout, money, shortTime, csrfToken, plain, toast,
 		mountBranchPicker, datePicker, mountDates, photoPicker, filterSheet,
 		fitNumbers, printDoc, viewDoc, printUrl, printParts, pincode,
-		printReceipt, printerFor, printSilently,
+		printReceipt, printerFor, printSilently, agentPrinters,
 		kioskPrinting, setKioskPrinting, defaultKind, setDefaultKind,
 		canPrintSilently, printTestPage,
 	};

@@ -164,3 +164,42 @@ It would need a hand-rolled HTTP listener on a raw `TcpListener`, because
 **Note for whoever builds this:** it cannot be written and tested from the
 Linux bench this app is developed on. It needs a real Windows till to try it,
 and should be treated as unverified until it has printed a bill on one.
+
+## Windows
+
+The same helper file, the same three endpoints. What differs is underneath:
+there is no CUPS, so the Windows print spooler is called directly through
+`ctypes` — no `pywin32`, no `pip install`, nothing for anybody to maintain.
+
+    powershell -ExecutionPolicy Bypass -File install.ps1 -Site https://<your-site>
+
+It puts the file in `%LOCALAPPDATA%\A3Retail\print-agent` and starts it at
+login with a scheduled task. No administrator, no service.
+
+### What prints silently, and what needs one more file
+
+| | how it goes out | works out of the box |
+|---|---|---|
+| Sticker (ZPL) | RAW to the spooler | yes |
+| Thermal slip (ESC/POS) | RAW to the spooler | yes |
+| A4 bill (PDF) | SumatraPDF `-print-to` | needs `SumatraPDF.exe` |
+
+Two of the three are already in the printer's own language, and RAW hands
+those straight to the device — the same promise `lp -o raw` makes, and the
+reason the barcode on a sticker comes out exact.
+
+An A4 bill is a PDF, and **Windows has no built-in way to send a PDF to a
+*named* printer**. The shell's "print" verb opens whatever application owns
+the file, usually with a window. So that path looks for SumatraPDF — one
+portable executable, no installer — and when it is not there the job is
+*refused* rather than sent somewhere else. The screen then falls back to the
+ordinary print dialogue, for A4 only. Putting `SumatraPDF.exe` beside the
+agent is the whole of the fix.
+
+### Why this beats what the browser can do
+
+Chrome's `--kiosk-printing` prints without a dialogue, but only ever to the
+machine's **default** printer. With three printers on a till that means two
+of them are unreachable, and pressing Print on a bill at a till whose
+default is the sticker roll feeds the roll through. The helper names the
+queue, so all three are reachable and two can fire at once.

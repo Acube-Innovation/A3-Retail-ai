@@ -19,6 +19,10 @@ window.SVC = (function () {
 		signed: false, photos: [], newCustomer: false,
 		brands: [], models: [], canAddModel: false,
 		requirePhotos: false, minPhotos: 1,
+		// Whether the sticker prints itself when a booking is saved. Off
+		// until the till is set up for it, so a counter that has not
+		// configured a label printer never has a job fired at a guess.
+		autoLabel: true,
 	};
 	const $ = (id) => document.getElementById(id);
 	const money = (value) =>
@@ -1098,11 +1102,35 @@ window.SVC = (function () {
 	}
 
 	/** The device sticker, offered only once there is a job card to put on it. */
-	function showLabel(url) {
+	/** The sticker, and the one print that should not need a click.
+	 *
+	 *  It goes on the bag the device is put in, every single time, and the
+	 *  counter never chooses otherwise — so when this till can reach a label
+	 *  printer without a dialogue, it simply prints. The button stays for
+	 *  the second copy and for tills that cannot.
+	 *
+	 *  Nothing fires unless the till really can print silently to a *label*
+	 *  printer. On a till whose only silent route is its Windows default,
+	 *  firing blind would put a job on whatever that happens to be — an A4
+	 *  sheet with a 50mm sticker in the middle, or worse, the sticker roll
+	 *  fed through for a bill.
+	 */
+	async function showLabel(url) {
 		const button = $("done-label");
 		if (!button) return;
 		button.hidden = !url;
-		if (url) button.onclick = () => A3.printDoc(url);
+		if (!url) return;
+		button.onclick = () => A3.printDoc(url);
+
+		if (!state.autoLabel) return;
+		try {
+			if (await A3.printerFor("Label")) {
+				A3.printDoc(url);
+				say("Sticker printed.", "ok");
+			}
+		} catch (err) {
+			/* the button is still there; a failed guess must not block the save */
+		}
 	}
 
 	/**

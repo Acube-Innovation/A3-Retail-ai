@@ -101,6 +101,181 @@ class TestTheCounterOnlyGoesForward(FrappeTestCase):
 				settings.save_numbering("PhoneXpert Sales PSLA", bad)
 
 
+class TestASharedCounterIsShownAsShared(FrappeTestCase):
+	"""Sales PSLA, Sales UK and Sales VLD are one running number. Listed per
+	branch, somebody moves "Sales UK's counter" without realising they have
+	moved Parassala's too."""
+
+	def setUp(self):
+		frappe.set_user("sreejithvenugopalsv@gmail.com")
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.series = {row["prefix"]: row for row in settings.admin_overview()["series"]}
+
+	def test_the_number_is_listed_per_series_not_per_branch(self):
+		self.assertTrue(self.series, "no series listed at all")
+		for prefix, row in self.series.items():
+			self.assertIn("current", row)
+			self.assertIn("branches", row)
+			self.assertEqual(row["shared"], len(row["branches"]) > 1, prefix)
+
+	def test_the_counters_that_share_one_are_named(self):
+		pt = self.series.get("PT")
+		if not pt:
+			self.skipTest("nothing on PT")
+		self.assertTrue(pt["shared"])
+		self.assertGreater(len(pt["branches"]), 1)
+		for branch in pt["branches"]:
+			self.assertEqual(
+				frappe.db.get_value("Branch Profile", {"branch": branch}, "invoice_prefix"),
+				"PT")
+
+	def test_the_current_number_is_shown_not_only_the_next(self):
+		for prefix, row in self.series.items():
+			self.assertEqual(row["next_number"], f"{row['series']}{row['current'] + 1}")
+
+	def test_moving_one_says_who_else_moved(self):
+		"""So the person who moved it finds out at once, not from an auditor.
+
+		On a throwaway prefix, never a real one: a counter cannot be wound
+		back, so a test that nudged `PT` would leave a hole in the shop's
+		bill numbers every time it ran — and a missing invoice number is
+		exactly what an auditor asks about.
+		"""
+		prefix, branches = self._a_throwaway_series()
+		out = settings.save_counter(prefix, 7)
+		self.assertEqual(sorted(out["branches"]), sorted(branches))
+		self.assertEqual(out["current"], 7)
+		self.assertEqual(out["next_number"], f"{prefix}/SL/{mbb_series.FY}/8")
+
+	def test_it_still_refuses_to_go_backwards(self):
+		prefix, _ = self._a_throwaway_series()
+		settings.save_counter(prefix, 7)
+		with self.assertRaises(frappe.ValidationError):
+			settings.save_counter(prefix, 3)
+
+	def _a_throwaway_series(self):
+		"""Point one branch at a prefix nothing has ever billed on, and put
+		it back afterwards — including the series row itself."""
+		prefix = "ZQ"
+		branch = frappe.db.get_value("Branch Profile", {"invoice_prefix": "PT"}, "name")
+		if not branch:
+			self.skipTest("no branch to borrow")
+		was = frappe.db.get_value("Branch Profile", branch, "invoice_prefix")
+		name = frappe.db.get_value("Branch Profile", branch, "branch")
+
+		# `save_counter` commits, so the branch sitting on this throwaway
+		# prefix is already on disk by the time the test ends — the undo has
+		# to commit too, or the rollback that follows discards the undo and
+		# keeps the change. Cleanups run last-registered-first, so the commit
+		# is registered first and therefore runs last.
+		self.addCleanup(frappe.db.commit)
+		self.addCleanup(frappe.db.sql,
+		                "delete from tabSeries where name = %s",
+		                f"{prefix}/SL/{mbb_series.FY}/")
+		self.addCleanup(frappe.clear_cache, doctype="Branch Profile")
+		self.addCleanup(frappe.db.set_value, "Branch Profile", branch,
+		                "invoice_prefix", was, update_modified=False)
+
+		frappe.db.set_value("Branch Profile", branch, "invoice_prefix", prefix,
+		                    update_modified=False)
+		frappe.clear_cache(doctype="Branch Profile")
+		return prefix, [name]
+
+	def test_a_prefix_nobody_is_on_is_refused(self):
+		with self.assertRaises(frappe.ValidationError):
+			settings.save_counter("QX", 10)
+
+	def test_the_screen_warns_that_a_shared_series_moves_together(self):
+		js = _src("public", "js", "a3_settings.js")
+		block = js[js.index("function paintNumbering()"):]
+		block = block[:block.index("\n\tfunction sharedWith")]
+		self.assertIn("Shares its number with", block)
+		self.assertIn("moving it moves every counter on it", block)
+		self.assertIn("Counter is at", block)
+
+
+class TestPrintersAreSetByTheOwner(FrappeTestCase):
+	"""A queue name only means something on the machine it is plugged into,
+	so the two halves meet in the middle: the till reports what it can see,
+	the owner assigns the types."""
+
+	def setUp(self):
+		frappe.set_user("sreejithvenugopalsv@gmail.com")
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.branch = frappe.db.get_value("Branch Profile", {"site": "VLD"}, "branch")
+		if not self.branch:
+			self.skipTest("no Vellarada branch on this site")
+
+	def test_the_owner_can_read_any_branch_s_printers(self):
+		out = settings.admin_printers(self.branch)
+		self.assertEqual(out["branch"], self.branch)
+		self.assertIn("printers", out)
+		self.assertIn("seen", out)
+
+	def test_a_branch_that_is_not_there_is_refused(self):
+		with self.assertRaises(frappe.ValidationError):
+			settings.admin_printers("Nowhere At All")
+
+	def test_adding_one_and_taking_it_away(self):
+		made = settings.save_admin_printer(self.branch, {
+			"printer_label": "Test sticker", "printer_type": "Label",
+			"queue": "TEST-ZPL", "direct_print": 1, "copies": 1})
+		self.addCleanup(lambda: frappe.db.exists("Branch Printer", made["name"])
+		                and settings.remove_admin_printer(made["name"]))
+		self.assertTrue(made["name"])
+		queues = [p["queue"] for p in settings.admin_printers(self.branch)["printers"]]
+		self.assertIn("TEST-ZPL", queues)
+
+		settings.remove_admin_printer(made["name"])
+		queues = [p["queue"] for p in settings.admin_printers(self.branch)["printers"]]
+		self.assertNotIn("TEST-ZPL", queues)
+
+	def test_a_printer_needs_a_kind_and_a_queue(self):
+		for bad in ({"printer_label": "x", "queue": "Q"},                 # no kind
+		            {"printer_label": "x", "printer_type": "Label"},      # no queue
+		            {"printer_type": "Label", "queue": "Q"}):             # no label
+			with self.assertRaises(frappe.ValidationError):
+				settings.save_admin_printer(self.branch, bad)
+
+	def test_a_printer_cannot_be_moved_to_another_branch_by_accident(self):
+		made = settings.save_admin_printer(self.branch, {
+			"printer_label": "Test A4", "printer_type": "A4",
+			"queue": "TEST-A4", "direct_print": 1})
+		self.addCleanup(settings.remove_admin_printer, made["name"])
+		other = frappe.db.get_value("Branch Profile",
+		                            {"branch": ("!=", self.branch)}, "branch")
+		with self.assertRaises(frappe.ValidationError):
+			settings.save_admin_printer(other, {"name": made["name"],
+			                                    "printer_label": "Test A4",
+			                                    "printer_type": "A4", "queue": "X"})
+
+	def test_a_till_reports_only_names(self):
+		"""Nothing is trusted from a till beyond a list of printer names."""
+		frappe.set_user("slp@phonexpert.in")
+		out = settings.seen_printers(["HP LaserJet", "  ", "TVS RP3200"], till="Windows")
+		self.assertEqual(out["queues"], ["HP LaserJet", "TVS RP3200"])
+
+	def test_a_till_cannot_set_another_branch_s_printers(self):
+		frappe.set_user("slp@phonexpert.in")
+		with self.assertRaises(frappe.PermissionError):
+			settings.save_admin_printer(self.branch, {"printer_label": "x",
+			                                          "printer_type": "A4",
+			                                          "queue": "Q"})
+
+	def test_only_the_till_itself_can_say_what_it_sees(self):
+		js = open(frappe.get_app_path("a3_retail", "public", "js", "a3_settings.js"),
+		          encoding="utf-8").read()
+		self.assertIn("A3.agentPrinters()", js)
+		self.assertIn("seen_printers", js)
+
+	def test_a4_is_sent_as_a_document_and_the_rest_raw(self):
+		"""A sticker and a slip are the printer's own language; an A4 sheet
+		is a document the driver lays out."""
+		js = open(frappe.get_app_path("a3_retail", "public", "js", "a3_settings.js"),
+		          encoding="utf-8").read()
+		self.assertIn('send_raw: kind === "A4" ? 0 : 1', js)
+
+
 class TestOnlyTheOwnerReachesTheOtherBranches(FrappeTestCase):
 	"""The panel is hidden for everyone else, but hiding is a courtesy."""
 
@@ -120,6 +295,11 @@ class TestOnlyTheOwnerReachesTheOtherBranches(FrappeTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			settings.save_numbering("PhoneXpert Sales PSLA", "ZZ")
 
+	def test_a_till_cannot_move_a_counter(self):
+		frappe.set_user(self.till)
+		with self.assertRaises(frappe.PermissionError):
+			settings.save_counter("PT", 99999)
+
 	def test_a_till_cannot_widen_its_own_access(self):
 		frappe.set_user(self.till)
 		with self.assertRaises(frappe.PermissionError):
@@ -133,8 +313,8 @@ class TestOnlyTheOwnerReachesTheOtherBranches(FrappeTestCase):
 		"""`setup/audit.py` reads the source of anything that saves past
 		permissions and wants the guard in the function it is reading."""
 		source = _src("api", "settings.py")
-		for fn in ("def save_numbering", "def save_branch", "def save_service_rules",
-		           "def save_till_access", "def admin_overview"):
+		for fn in ("def save_numbering", "def save_counter", "def save_branch",
+		           "def save_service_rules", "def save_till_access", "def admin_overview"):
 			block = source[source.index(fn):]
 			block = block[:block.index("\n@frappe.whitelist()")
 			              if "\n@frappe.whitelist()" in block else len(block)]
@@ -171,6 +351,49 @@ class TestATillCanStepIntoAnother(FrappeTestCase):
 	def test_its_own_branch_is_not_an_other_till(self):
 		out = settings.save_till_access(self.employee, ["PhoneXpert Sales UK"])
 		self.assertEqual(out["granted"], [])
+
+	def test_only_counter_logins_are_offered(self):
+		"""A member of staff signs in as themselves and works where they are
+		posted. It is the till — the keyboard on the counter — that sometimes
+		has to be two counters at once, and listing twenty-seven people to
+		find seven tills is what made this unreadable."""
+		frappe.set_user("sreejithvenugopalsv@gmail.com")
+		listed = {row["name"] for row in settings.till_access()["tills"]}
+		self.assertTrue(listed, "no tills listed at all")
+		for name in listed:
+			self.assertTrue(
+				frappe.db.get_value("Employee", name, "a3_is_counter_terminal"),
+				f"{name} is a person, not a till")
+
+		people = frappe.get_all("Employee",
+		                        filters={"status": "Active", "user_id": ("is", "set"),
+		                                 "a3_is_counter_terminal": 0},
+		                        pluck="name")
+		self.assertFalse(listed & set(people))
+
+	def test_every_till_login_is_flagged_as_one(self):
+		"""The flag is what Settings filters on, so a till that is missing it
+		simply never appears and nobody can grant it anything."""
+		unflagged = [row.user_id for row in frappe.get_all(
+			"Employee",
+			filters={"status": "Active", "user_id": ("like", "%@phonexpert.in"),
+			         "a3_is_counter_terminal": 0},
+			fields=["user_id"])]
+		self.assertEqual(unflagged, [], f"till logins missing the flag: {unflagged}")
+
+	def test_the_patch_flags_the_tills_it_makes(self):
+		self.assertIn("a3_is_counter_terminal",
+		              _src("patches", "vellarada_tills_can_sign_in.py"))
+
+	def test_the_picker_is_tick_boxes_not_a_multi_select(self):
+		"""`<select multiple>` asks the counter to know that ctrl-click adds
+		and a plain click throws the rest away."""
+		js = _src("public", "js", "a3_settings.js")
+		block = js[js.index("function paintTillAccess()"):]
+		block = block[:block.index("\n\tasync function saveAccess")]
+		self.assertNotIn("multiple", block)
+		self.assertIn('class="ta-pick', block)
+		self.assertIn('type="checkbox"', block)
 
 	def test_the_list_adds_to_the_same_shop_checkbox_rather_than_replacing_it(self):
 		source = _src("api", "staff.py")
