@@ -98,6 +98,21 @@ class TestWhatLibromiIsHanded(FrappeTestCase):
 		if not self.invoice:
 			self.skipTest("no submitted invoice on this site")
 		self.template = self._a_template(attaches=True)
+		self._a_channel()
+
+	def _a_channel(self):
+		"""A log with no sender profile falls back to the WABA id in Settings.
+
+		This used to be read off whatever the site happened to have, so the
+		suite passed on a configured site and failed on a restored one with
+		"no channel to send from" — a fact about the site, not about the code.
+		"""
+		was = frappe.db.get_single_value("WhatsApp Settings", "business_account_id")
+		self.addCleanup(frappe.db.set_single_value, "WhatsApp Settings",
+		                "business_account_id", was)
+		self.addCleanup(frappe.clear_cache, doctype="WhatsApp Settings")
+		frappe.db.set_single_value("WhatsApp Settings", "business_account_id", "409")
+		frappe.clear_cache(doctype="WhatsApp Settings")
 
 	def _a_template(self, attaches: bool):
 		name = frappe.db.get_value("WhatsApp Template", {"template_key": "sale_invoice"},
@@ -269,7 +284,7 @@ class TestItIsWiredIn(FrappeTestCase):
 
 
 class TestTheMessagesThemselves(FrappeTestCase):
-	def test_all_seven_are_defined(self):
+	def test_every_message_the_code_names_is_defined(self):
 		from a3_retail.api.service_pos import TEMPLATE_BY_STATUS
 		from a3_retail.setup.whatsapp_templates import TEMPLATES
 
@@ -279,16 +294,24 @@ class TestTheMessagesThemselves(FrappeTestCase):
 		self.assertEqual(missing, set(), f"no template for {missing}")
 		self.assertIn("sale_invoice", defined)
 
-	def test_every_one_of_them_is_transactional(self):
+	def test_none_of_them_is_marketing(self):
 		"""Marketing templates are gated by opt-in, quiet hours and a daily cap.
-		A customer who opted out of offers is still owed their invoice."""
+		A customer who opted out of offers is still owed their invoice.
+
+		Utility and Authentication are both ungated, so the thing to hold the
+		line on is Marketing — the login code is Authentication, which is
+		Meta's own category for a one-time password.
+		"""
 		from a3_retail.setup.whatsapp_templates import TEMPLATES
 
 		for spec in TEMPLATES:
 			row = frappe.db.get_value("WhatsApp Template",
 			                          {"template_key": spec["key"]}, "category")
 			if row:
-				self.assertEqual(row, "Utility", f"{spec['key']} is not Utility")
+				self.assertNotEqual(row, "Marketing",
+				                    f"{spec['key']} would be gated by opt-in")
+				expected = "Authentication" if spec["key"] == "portal_otp" else "Utility"
+				self.assertEqual(row, expected, f"{spec['key']} is miscategorised")
 
 	def test_the_review_ask_is_a_button_and_never_a_sentence(self):
 		"""A body that asks for a review reads as marketing to Meta, and would

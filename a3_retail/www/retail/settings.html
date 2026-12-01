@@ -53,6 +53,55 @@
 				<div class="set-grid" id="bill-flags"></div>
 			</section>
 
+			{#- Everything above answers for this one till. What follows answers
+			    for all of them, and only the owner sees it. The panel is hidden
+			    rather than absent when it does not apply, but the hiding is a
+			    courtesy: every endpoint behind it checks the role itself. -#}
+			<div id="admin-panel" hidden>
+
+				<section class="svc-panel admin-panel">
+					<div class="panel-head">
+						<h2>{{ _("Bill numbering") }}</h2>
+						<span class="panel-note">{{ _("Counters sharing a prefix share
+							one running number.") }}</span>
+					</div>
+					<div id="numbering"></div>
+				</section>
+
+				<section class="svc-panel admin-panel">
+					<div class="panel-head">
+						<h2>{{ _("Branches") }}</h2>
+						<label class="field inline"><span>{{ _("Branch") }}</span>
+							<select id="admin-branch"></select></label>
+						<div class="panel-actions">
+							<button class="btn btn-primary" id="save-branch">{{ _("Save") }}</button>
+						</div>
+					</div>
+					<div id="branch-form"></div>
+				</section>
+
+				<section class="svc-panel admin-panel">
+					<div class="panel-head">
+						<h2>{{ _("Service rules") }}</h2>
+						<span class="panel-note">{{ _("These apply at every bench.") }}</span>
+						<div class="panel-actions">
+							<button class="btn btn-primary" id="save-rules">{{ _("Save") }}</button>
+						</div>
+					</div>
+					<div class="set-grid" id="service-rules"></div>
+				</section>
+
+				<section class="svc-panel admin-panel">
+					<div class="panel-head">
+						<h2>{{ _("Which tills a login may work") }}</h2>
+						<span class="panel-note">{{ _("Picked from the dropdown at the
+							top of the screen — no second password.") }}</span>
+					</div>
+					<div id="till-access"></div>
+				</section>
+
+			</div>
+
 		</main>
 	</div>
 </div>

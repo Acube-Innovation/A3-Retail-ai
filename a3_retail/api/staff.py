@@ -45,7 +45,36 @@ def permitted_branches(employee: dict | None = None) -> list[str]:
 	home = employee.get("branch") if employee else None
 	if not home:
 		return []
-	return [home] + _counters_at_the_same_site(employee, home)
+
+	# Two ways a till reaches another counter, and they add up rather than
+	# compete: the checkbox opens every till in its own shop, and the list
+	# names tills the owner has granted one at a time — which is the only way
+	# to reach a counter in a different shop.
+	others = _counters_at_the_same_site(employee, home) + _granted_counters(employee)
+	seen, out = {home}, [home]
+	for branch in others:
+		if branch not in seen:
+			seen.add(branch)
+			out.append(branch)
+	return out
+
+
+def _granted_counters(employee: dict) -> list[str]:
+	"""Tills named on this login by an administrator, one per line.
+
+	Checked against the branches that actually exist and are open, so a
+	branch renamed or closed since it was granted quietly stops being
+	offered instead of putting a dead option in the dropdown.
+	"""
+	if not frappe.db.has_column("Employee", "a3_extra_counters"):
+		return []
+	raw = frappe.db.get_value("Employee", employee.get("name"), "a3_extra_counters")
+	wanted = [line.strip() for line in (raw or "").splitlines() if line.strip()]
+	if not wanted:
+		return []
+	return frappe.get_all("Branch Profile",
+	                      filters={"branch": ["in", wanted], "is_active": 1},
+	                      pluck="branch", order_by="branch")
 
 
 def _counters_at_the_same_site(employee: dict, home: str) -> list[str]:

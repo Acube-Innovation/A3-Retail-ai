@@ -52,8 +52,12 @@ class TestServicePage(FrappeTestCase):
 		for panel in ("Customer & Device", "Service Details", "Items / Parts / Services",
 		              "Billing Summary", "Service Status", "Customer Communication"):
 			self.assertIn(panel, markup, panel)
-		for key in ("F5", "F6", "F7"):
+		# F7 went when billing and handing over became one press: a device
+		# handed back on an unbilled job card was the mistake two buttons
+		# invited.
+		for key in ("F5", "F6"):
 			self.assertIn(key, markup, key)
+		self.assertNotIn("F7", markup)
 
 	def test_the_page_carries_its_assets_with_a_version(self):
 		"""A counter must not be left looking at a stale stylesheet."""

@@ -14,8 +14,9 @@
 window.SVC = (function () {
 	const state = {
 		branch: "", step: "booking", jobCard: null, status: "Booking",
-		customer: null, device: null, serviceType: "general", priority: "Normal",
-		leadSource: "Walk-in", lines: [], issues: [], technicians: [], types: [], signed: false, photos: [],
+		customer: null, device: null, serviceTypes: ["general"], priority: "Normal",
+		leadSource: "Walk-in", lines: [], issues: [], issueTypes: [], technicians: [], types: [],
+		signed: false, photos: [], newCustomer: false,
 		brands: [], models: [], canAddModel: false,
 		requirePhotos: false, minPhotos: 1,
 	};
@@ -75,7 +76,15 @@ window.SVC = (function () {
 		try {
 			const found = await A3.call("a3_retail.api.service_pos.device", { code });
 			if (!found) return say("Nothing found for " + code + ".", "error");
-			if (found.job_card) return loadBooking(found);
+			// A scanned sticker is a repair already booked in, and what the
+			// counter wants next is that repair's own page — where its stage,
+			// its parts and its hand-over live — not a fresh booking screen
+			// with the device poured back into it.
+			if (found.job_card) {
+				say("Opening " + found.job_card + "…");
+				window.location = "/retail/booking?name=" + encodeURIComponent(found.job_card);
+				return;
+			}
 			state.device = found;
 			if (!found.known) state.device.imei_1 = found.imei_1 || code;
 			paintDevice();
@@ -251,13 +260,19 @@ window.SVC = (function () {
 					       placeholder="Colour, marks, what came with it"></label>
 				<div class="field-grid">
 					<label class="field"><span>Make</span>
-						<select id="d-brand">
-							<option value="">Pick the make…</option>
-							${brands.map((brand) => `<option value="${esc(brand)}"${
-								brand === device.brand ? " selected" : ""}>${esc(brand)}</option>`).join("")}
-						</select></label>
+						<input id="d-brand" list="d-brand-list" autocomplete="off"
+						       value="${esc(device.brand || "")}"
+						       placeholder="Type or pick the make">
+						<datalist id="d-brand-list">${brands.map((brand) =>
+							`<option value="${esc(brand)}"></option>`).join("")}</datalist></label>
 					<label class="field"><span>Model / Variant</span>
-						<select id="d-model"><option value="">Pick the model…</option></select></label>
+						<input id="d-model" list="d-model-list" autocomplete="off"
+						       placeholder="Type or pick the model">
+						<datalist id="d-model-list"></datalist></label>
+				</div>
+				<div class="device-new" id="d-new" hidden>
+					<span id="d-new-say"></span>
+					<button type="button" class="btn btn-sm btn-primary" id="d-new-save">Save</button>
 				</div>
 				<div class="field-grid">
 					<label class="field"><span>Screen lock</span>
@@ -283,11 +298,10 @@ window.SVC = (function () {
 						<button type="button" class="linkish" id="d-pattern-clear">Start again</button>
 					</div>
 				</div>
-				<div class="device-form-foot">
-					${state.canAddModel
-						? '<button class="linkish" id="new-model">+ The model is not listed</button>'
-						: '<span class="device-none">Ask a manager to add a model that is not listed.</span>'}
-				</div>
+				${state.canAddModel ? "" : `<div class="device-form-foot">
+					<span class="device-none">Ask a manager to add a model that is not
+						listed.</span>
+				</div>`}
 			</div>`;
 
 		fillModels(device.brand, device.device_model);
@@ -309,103 +323,149 @@ window.SVC = (function () {
 		$("d-condition").addEventListener("input", () => {
 			state.device.condition = $("d-condition").value;
 		});
-		$("d-brand").addEventListener("change", () => {
-			state.device.brand = $("d-brand").value;
+		$("d-brand").addEventListener("input", () => {
+			state.device.brand = $("d-brand").value.trim();
 			state.device.device_model = "";
 			fillModels(state.device.brand, "");
 		});
-		if ($("new-model")) $("new-model").addEventListener("click", askNewModel);
+		$("d-model").addEventListener("input", resolveModel);
+		$("d-new-save").addEventListener("click", saveTypedModel);
 	}
 
-	/** Models for the chosen make — every model when no make is picked yet. */
-	function fillModels(brand, selected) {
-		const picker = $("d-model");
-		if (!picker) return;
-		const models = (state.models || []).filter((row) => !brand || row.brand === brand);
+	/** Turn what is typed in the model box into a Device Model on file, or
+	 *  show the Save that would create one.
+	 *
+	 *  The box is an `<input list=…>` rather than a `<select>` so it can be
+	 *  typed into and searched, which means the display name has to be mapped
+	 *  back to the record it stands for — a job card stores the docname, not
+	 *  the words on screen. */
+	function resolveModel() {
+		const typed = ($("d-model").value || "").trim();
+		const brand = ($("d-brand").value || "").trim();
+		const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
-		picker.innerHTML = '<option value="">Pick the model…</option>'
-			+ models.map((row) => `<option value="${esc(row.name)}"${
-				row.name === selected ? " selected" : ""}>${esc(row.model_name || row.name)}</option>`).join("");
+		const row = (state.models || []).find((model) =>
+			(!brand || same(model.brand || "", brand))
+			&& (same(model.model_name || "", typed) || same(model.name || "", typed)));
 
-		picker.onchange = () => {
-			const model = models.find((row) => row.name === picker.value);
-			state.device.device_model = picker.value;
-			if (model) {
-				state.device.brand = model.brand;
-				state.device.device_type = model.device_type || "Mobile";
-				if ($("d-brand")) $("d-brand").value = model.brand;
+		if (row) {
+			state.device.device_model = row.name;
+			state.device.brand = row.brand;
+			state.device.device_type = row.device_type || "Mobile";
+			if ($("d-brand").value.trim() !== row.brand) $("d-brand").value = row.brand;
+		} else {
+			state.device.device_model = "";
+		}
+		offerToAdd(row ? "" : typed, brand);
+	}
+
+	/** The only way a make or a model gets added from this screen: no second
+	 *  button, no dialog. It appears when what has been typed is not on file
+	 *  and goes away the moment it is. */
+	function offerToAdd(model, brand) {
+		const row = $("d-new");
+		if (!row) return;
+		const newMake = brand && !(state.brands || [])
+			.some((b) => b.toLowerCase() === brand.toLowerCase());
+
+		if (!state.canAddModel || !model) {
+			row.hidden = true;
+			return;
+		}
+		row.hidden = false;
+		$("d-new-say").textContent = newMake
+			? `“${brand} ${model}” is new — the make as well.`
+			: `“${model}” is not on file yet.`;
+	}
+
+	async function saveTypedModel() {
+		const model = ($("d-model").value || "").trim();
+		const brand = ($("d-brand").value || "").trim();
+		if (!brand || !model) {
+			return say("Name the make as well as the model.", "error");
+		}
+		const newMake = !(state.brands || [])
+			.some((b) => b.toLowerCase() === brand.toLowerCase());
+
+		$("d-new-save").disabled = true;
+		try {
+			const made = await A3.call("a3_retail.api.service_pos.create_device_model", {
+				brand: brand,
+				model_name: model,
+				device_type: state.device.device_type || "Mobile",
+				new_make: newMake ? 1 : 0,
+			});
+			// The make may come back spelled the way it is already on file.
+			const onFile = made.brand || brand;
+			if (!(state.brands || []).includes(onFile)) {
+				state.brands.push(onFile);
+				state.brands.sort();
 			}
-		};
+			state.models.push({ name: made.name, model_name: made.model_name || model,
+			                    brand: onFile, device_type: made.device_type || "Mobile" });
+			state.device.brand = onFile;
+			state.device.device_model = made.name;
+			state.device.device_type = made.device_type || "Mobile";
+			paintDevice();
+			say(made.created === false ? made.name + " was already listed."
+			                           : made.name + " added.", "ok");
+		} catch (error) {
+			say(error.message || "Could not add it.", "error");
+		} finally {
+			if ($("d-new-save")) $("d-new-save").disabled = false;
+		}
+	}
+
+	/** Models for the chosen make — every model when no make is typed yet.
+	 *
+	 *  These go into a `<datalist>`, so the box stays typable: the counter can
+	 *  search by any part of the name instead of walking a long select, and a
+	 *  model that is not there yet can simply be written down. */
+	function fillModels(brand, selected) {
+		const list = $("d-model-list");
+		const box = $("d-model");
+		if (!list || !box) return;
+
+		const wanted = (brand || "").toLowerCase();
+		const models = (state.models || []).filter(
+			(row) => !wanted || (row.brand || "").toLowerCase() === wanted);
+
+		list.innerHTML = models.map((row) =>
+			`<option value="${esc(row.model_name || row.name)}"></option>`).join("");
+
+		if (selected) {
+			const row = (state.models || []).find((model) => model.name === selected);
+			box.value = row ? (row.model_name || row.name) : selected;
+		} else if (!models.some((row) =>
+				(row.model_name || row.name).toLowerCase() === box.value.trim().toLowerCase())) {
+			// The make changed under a model that does not belong to it.
+			box.value = "";
+		}
+		resolveModel();
 	}
 
 	/** A shop services handsets it has never sold, so the make and the model
 	 *  both have to be nameable with the device in hand. */
-	function askNewModel() {
-		const picked = ($("d-brand") && $("d-brand").value) || "";
-		$("dm-make").innerHTML =
-			(state.brands || []).map((brand) =>
-				`<option value="${esc(brand)}"${brand === picked ? " selected" : ""}
-					>${esc(brand)}</option>`).join("")
-			+ (state.canAddMake
-				? '<option value="__new">+ A make we do not have yet</option>' : "");
-		$("dm-type").innerHTML = (state.deviceTypes || ["Mobile"]).map((kind) =>
-			`<option value="${esc(kind)}">${esc(kind)}</option>`).join("");
-		$("dm-newmake-field").hidden = true;
-		$("dm-newmake").value = "";
-		$("dm-model").value = "";
-		$("dm-msg").textContent = "";
-		$("model-modal").hidden = false;
-		$("dm-model").focus();
-	}
-
-	async function saveNewModel() {
-		const isNew = $("dm-make").value === "__new";
-		const make = isNew ? $("dm-newmake").value.trim() : $("dm-make").value;
-		const model = $("dm-model").value.trim();
-		const msg = $("dm-msg");
-		if (!make || !model) {
-			msg.textContent = isNew && !make
-				? "Name the make as well." : "A make and a model, please.";
-			msg.className = "msg error";
-			return;
-		}
-		$("dm-save").disabled = true;
-		msg.textContent = "Saving…";
-		msg.className = "msg";
-		try {
-			const created = await A3.call("a3_retail.api.service_pos.create_device_model", {
-				brand: make,
-				model_name: model,
-				device_type: $("dm-type").value || "Mobile",
-				new_make: isNew ? 1 : 0,
-			});
-			// The make may have come back spelled the way it is already on file.
-			const brand = created.brand || make;
-			if (!(state.brands || []).includes(brand)) {
-				state.brands.push(brand);
-				state.brands.sort();
-			}
-			state.models.push({ name: created.name,
-			                    model_name: created.model_name || model,
-			                    brand, device_type: created.device_type || "Mobile" });
-			state.device = state.device || {};
-			state.device.brand = brand;
-			state.device.device_model = created.name;
-			state.device.device_type = created.device_type || "Mobile";
-			$("model-modal").hidden = true;
-			paintDevice();
-			say(created.created === false
-				? created.name + " was already listed."
-				: created.name + " added.", "ok");
-		} catch (error) {
-			msg.textContent = error.message || "Could not add it.";
-			msg.className = "msg error";
-		} finally {
-			$("dm-save").disabled = false;
-		}
-	}
-
 	// ----------------------------------------------------------- customer
+
+	/** The customer boxes, which are a read-back of a record most of the time.
+	 *  A number nobody has seen before is the exception: then they open up and
+	 *  become the form, rather than sending the counter off to a dialog. */
+	const CUSTOMER_FIELDS = ["customer-name", "customer-email", "customer-address",
+		"customer-city", "customer-state", "customer-pin"];
+
+	function openCustomerFields(open) {
+		state.newCustomer = !!open;
+		CUSTOMER_FIELDS.forEach((id) => {
+			const box = $(id);
+			if (!box) return;
+			box.readOnly = !open;
+			box.classList.toggle("is-fillable", !!open);
+		});
+		const panel = document.querySelector(".svc-customer");
+		if (panel) panel.classList.toggle("is-new", !!open);
+	}
+
 	async function findCustomer() {
 		const mobile = $("mobile").value.trim();
 		if (mobile.length !== 10) return say("Enter the ten-digit mobile number.", "error");
@@ -413,13 +473,20 @@ window.SVC = (function () {
 		const found = await A3.call("a3_retail.api.pos.find_customer", { mobile_no: mobile });
 		if (!found) {
 			state.customer = null;
-			$("customer-name").value = "";
-			return say("New number — add the name and it will be created on save.");
+			CUSTOMER_FIELDS.forEach((id) => { if ($(id)) $(id).value = ""; });
+			openCustomerFields(true);
+			$("customer-hint").textContent =
+				"Nobody on this number yet. Fill these in and they are created "
+				+ "with the booking.";
+			$("customer-name").focus();
+			return say("New number — fill in the name and it is created on save.");
 		}
 		fillCustomer(found);
 	}
 
 	function fillCustomer(found) {
+		openCustomerFields(false);
+		$("customer-hint").textContent = "Find the customer by phone, or add a new one.";
 		state.customer = found.name;
 		$("mobile").value = found.a3_mobile_no || found.mobile_no || $("mobile").value;
 		$("customer-name").value = found.customer_name || "";
@@ -730,6 +797,60 @@ window.SVC = (function () {
 	}
 
 	// ------------------------------------------------------------- steps
+	/** Add or remove a key, keeping the order the counter picked them in —
+	 *  the first service type chosen is the one that becomes the category. */
+	function pick(list, key, wanted) {
+		const at = list.indexOf(key);
+		if (wanted && at < 0) list.push(key);
+		if (!wanted && at >= 0) list.splice(at, 1);
+		return list;
+	}
+
+	/** Which service-type tiles are lit, and which one is carrying the
+	 *  category. Saying so on the tile beats explaining it in a note. */
+	function paintTypeTiles() {
+		const grid = $("service-types");
+		if (!grid) return;
+		grid.querySelectorAll(".type").forEach((tile) => {
+			const at = state.serviceTypes.indexOf(tile.dataset.key);
+			tile.classList.toggle("is-active", at >= 0);
+			tile.classList.toggle("is-primary", at === 0);
+		});
+	}
+
+	/** The problems, as more of the same cards the service types are.
+	 *
+	 *  They sit under the service types in the same column and the same grid
+	 *  shape, which is what fills it: six tiles left two thirds of that column
+	 *  empty while the counter hunted the problem in a dropdown.
+	 *
+	 *  Built once. Rebuilding the grid on every pick looked fine and broke the
+	 *  double-click: the first click replaced the button, so the second click
+	 *  and the dblclick that followed landed on a node no longer in the page
+	 *  and never reached the handler. Nothing could be unpicked. The tiles
+	 *  above never had the bug because they only ever toggle a class, which
+	 *  is what this does now.
+	 */
+	function renderIssueTiles() {
+		const grid = $("issue-tiles");
+		if (!grid) return;
+		grid.innerHTML = (state.issueTypes || [])
+			.filter((issue) => issue && issue.issue_name)
+			.map((issue) =>
+				`<button type="button" class="type" data-key="${esc(issue.name)}"
+				        title="${esc(issue.category || "")}"><span>${
+					esc(issue.issue_name)}</span></button>`).join("");
+		paintIssueTiles();
+	}
+
+	function paintIssueTiles() {
+		const grid = $("issue-tiles");
+		if (!grid) return;
+		grid.querySelectorAll(".type").forEach((card) => {
+			card.classList.toggle("is-active", state.issues.includes(card.dataset.key));
+		});
+	}
+
 	function setStep(step) {
 		state.step = step;
 		document.querySelectorAll(".step").forEach((node) => {
@@ -842,16 +963,12 @@ window.SVC = (function () {
 
 	// ------------------------------------------------------------ actions
 	async function saveBooking() {
-		if (!state.lines.length && !$("complaint").value.trim()) {
-			return stop("Write down what the customer says is wrong — it is the only record "
-				+ "of why the device came in.", "The complaint is empty", "complaint");
-		}
-		if (!$("backup-required").checked && !$("data-consent").checked) {
-			return stop("A repair can wipe a phone. Tick either 'Data backup required' or "
-				+ "'Customer accepts data loss' before taking the device in.",
-				"Ask about the customer's data", "data-consent");
-		}
-
+		// Neither the complaint nor the data question stops a booking any more.
+		// The counter asked for that: a device is often handed over with the
+		// problem obvious from the tiles and nothing worth typing, and the
+		// queue should not stall on a sentence. The tiles, the line items and
+		// the complaint are three ways of saying the same thing and any of
+		// them — or none — is now allowed.
 		const device = state.device || {};
 		if (!device.imei_1 && !device.imei_unreadable) {
 			return stop("Scan or type the 15-digit IMEI — or tick 'The device cannot show its "
@@ -906,6 +1023,27 @@ window.SVC = (function () {
 		$("save-booking").disabled = true;
 
 		try {
+			// A number Find did not recognise: the boxes were opened for typing,
+			// so make the customer from them before the booking needs one. It
+			// goes first and on its own because a half-made customer is easier
+			// to understand than a booking pointing at nobody.
+			if (!state.customer && state.newCustomer) {
+				const made = await A3.call("a3_retail.api.pos.save_customer", {
+					mobile_no: $("mobile").value.trim(),
+					customer_name: $("customer-name").value.trim(),
+					email: $("customer-email").value.trim() || null,
+					address_line1: $("customer-address").value.trim() || null,
+					city: $("customer-city").value.trim() || null,
+					state: $("customer-state").value.trim() || null,
+					pincode: $("customer-pin").value.trim() || null,
+				});
+				// `save_customer` hands back the customer as `find_customer`
+				// would, so the panel is filled from the record that now
+				// exists rather than from what was typed at it.
+				if (made && made.name) fillCustomer(made);
+				else state.customer = made || null;
+			}
+
 			const result = await A3.call("a3_retail.api.service_pos.save_booking", {
 				payload: {
 					customer: state.customer,
@@ -924,8 +1062,11 @@ window.SVC = (function () {
 					warranty_type: $("warranty-type").value,
 					warranty_expiry_date: device.warranty_expiry_date || null,
 					warranty_registration: device.warranty_registration,
-					service_type: state.serviceType,
-					issues: $("issue").value ? [$("issue").value] : [],
+					// One job card carries one category, so the first tile picked
+					// is the one that decides it; the rest ride along as issues.
+					service_type: state.serviceTypes[0] || "general",
+					service_types: state.serviceTypes,
+					issues: state.issues,
 					complaint_description: $("complaint").value.trim(),
 					priority: state.priority,
 					lead_source: state.leadSource,
@@ -935,7 +1076,7 @@ window.SVC = (function () {
 					received_on: $("received-on").value || null,
 					estimate_amount: Number($("estimate-amount").value) || 0,
 			data_loss_consent: $("data-consent").checked ? 1 : 0,
-					sim_tray_received: $("sim-tray").checked ? 1 : 0,
+					sim_tray_not_received: $("sim-tray").checked ? 1 : 0,
 					notes: $("notes").value.trim(),
 					signature: $("sign-pad").toDataURL("image/png"),
 					photos: state.photos,
@@ -1039,27 +1180,35 @@ window.SVC = (function () {
 		A3.printDoc(result.print_url);
 	}
 
-	async function generateInvoice() {
+	/** Bill the repair and hand it back, in that order, from one press.
+	 *
+	 *  `create_sales_invoice` returns the existing bill rather than making a
+	 *  second one, so pressing this again after a failed hand-over costs
+	 *  nothing and bills nobody twice.
+	 */
+	async function billAndHandOver() {
 		if (!state.jobCard) return stop("Save the booking first — there is no job card to work on yet.",
 			"Nothing booked in yet", "save-booking");
+
+		$("bill-handover").disabled = true;
 		try {
 			const result = await A3.call("a3_retail.api.service_pos.generate_invoice",
 				{ job_card: state.jobCard });
-			$("done-title").textContent = "Invoiced";
-			$("done-note").textContent = `${result.sales_invoice} · ${money(result.grand_total || 0)}`;
-			offerPrints(result.print_url, "Retail Receipt (Thermal)");
-			// The repair is finished, so this is the moment the device gets its
-			// sticker — it goes on the bag it is handed back in.
-			showLabel(result.label_url
-				|| "/printview?doctype=Service%20Job%20Card&name="
-				   + encodeURIComponent(state.jobCard)
-				   + "&format=Job%20Card%20Label&no_letterhead=1&trigger_print=1");
-			$("done-modal").hidden = false;
+			state.invoice = result;
+			say(result.created === false
+				? `Already billed — ${result.sales_invoice}.`
+				: `Billed ${result.sales_invoice} · ${money(result.grand_total || 0)}.`, "ok");
 			setStep("invoice");
 			setTrack(2);
 		} catch (error) {
-			say(error.message, "error", error.title);
+			// Nothing is handed over on a bill that would not make: the phone
+			// leaving unbilled is the one outcome worth blocking here.
+			return say(error.message, "error", error.title);
+		} finally {
+			$("bill-handover").disabled = false;
 		}
+
+		askDelivery();
 	}
 
 	function askDelivery() {
@@ -1087,6 +1236,21 @@ window.SVC = (function () {
 			$("otp-modal").hidden = true;
 			setStep("delivery");
 			setTrack(3);
+
+			// The bill and the sticker are wanted at the moment the phone goes
+			// across the counter, not a dialog earlier — the sticker goes on
+			// the bag it is handed back in.
+			const billed = state.invoice || {};
+			$("done-title").textContent = "Handed over";
+			$("done-note").textContent = billed.sales_invoice
+				? `${billed.sales_invoice} · ${money(billed.grand_total || 0)}`
+				: state.jobCard + " is closed.";
+			if (billed.print_url) offerPrints(billed.print_url, "Retail Receipt (Thermal)");
+			showLabel(billed.label_url
+				|| "/printview?doctype=Service%20Job%20Card&name="
+				   + encodeURIComponent(state.jobCard)
+				   + "&format=Job%20Card%20Label&no_letterhead=1&trigger_print=1");
+			$("done-modal").hidden = false;
 			say("Handed over. " + state.jobCard + " is closed.", "ok");
 		} catch (error) {
 			say(error.message, "error", error.title);
@@ -1168,6 +1332,14 @@ window.SVC = (function () {
 		 "promised", "estimate-amount"].forEach((id) => { $(id).value = ""; });
 		$("backup-required").checked = false;
 		$("data-consent").checked = false;
+		$("sim-tray").checked = false;
+		state.issues = [];
+		state.serviceTypes = ["general"];
+		openCustomerFields(false);
+		$("customer-hint").textContent = "Find the customer by phone, or add a new one.";
+		paintTypeTiles();
+		paintIssueTiles();
+
 		state.signed = false;
 		state.photos = [];
 		paintPhotos();
@@ -1202,7 +1374,11 @@ window.SVC = (function () {
 			throw error;
 		}
 		state.types = boot.service_types;
-		state.issues = boot.issues;
+		// `state.issues` used to hold the catalogue; it now holds what the
+		// counter has picked. Assigning the catalogue to it again would alias
+		// the two, and every pick would push a bare string into the list the
+		// cards are drawn from — which is exactly what it did: three picks,
+		// three blank cards on the end of the grid.
 		state.technicians = boot.technicians;
 		state.brands = boot.brands || [];
 		state.canAddModel = !!boot.can_add_model;
@@ -1226,17 +1402,53 @@ window.SVC = (function () {
 		state.models = await A3.call("a3_retail.api.service_pos.device_models", { limit: 500 });
 
 		// The tiles themselves are server-rendered so they carry the real icons.
+		// Click adds, double-click takes away. A double-click fires its two
+		// clicks first, and the second is a no-op because the key is already
+		// in the list — so the pair reads as "select, then unselect" with no
+		// flicker and no special casing.
 		$("service-types").addEventListener("click", (event) => {
 			const tile = event.target.closest(".type");
 			if (!tile) return;
-			$("service-types").querySelectorAll(".type").forEach((t) => t.classList.remove("is-active"));
-			tile.classList.add("is-active");
-			state.serviceType = tile.dataset.key;
+			pick(state.serviceTypes, tile.dataset.key, true);
+			paintTypeTiles();
+		});
+		$("service-types").addEventListener("dblclick", (event) => {
+			const tile = event.target.closest(".type");
+			if (!tile) return;
+			pick(state.serviceTypes, tile.dataset.key, false);
+			paintTypeTiles();
 		});
 
-		$("issue").innerHTML = '<option value="">Select the problem…</option>'
+		// A copy, so nothing that pushes to a picked-list can ever reach the
+		// catalogue again.
+		state.issueTypes = (boot.issues || []).slice();
+		renderIssueTiles();
+		$("issue-tiles").addEventListener("click", (event) => {
+			const chip = event.target.closest(".type");
+			if (!chip) return;
+			pick(state.issues, chip.dataset.key, true);
+			paintIssueTiles();
+		});
+		$("issue-tiles").addEventListener("dblclick", (event) => {
+			const chip = event.target.closest(".type");
+			if (!chip) return;
+			pick(state.issues, chip.dataset.key, false);
+			paintIssueTiles();
+		});
+
+		$("issue").innerHTML = '<option value="">Pick from the full list…</option>'
 			+ boot.issues.map((issue) =>
 				`<option value="${esc(issue.name)}">${esc(issue.issue_name)}</option>`).join("");
+		// The dropdown is the same list by another route, so a pick there
+		// lights the matching chip rather than living as a separate answer.
+		$("issue").addEventListener("change", () => {
+			if (!$("issue").value) return;
+			pick(state.issues, $("issue").value, true);
+			$("issue").value = "";
+			paintIssueTiles();
+		});
+		paintTypeTiles();
+		paintIssueTiles();
 		$("technician").innerHTML = '<option value="">Auto Assign</option>'
 			+ boot.technicians.map((tech) =>
 				`<option value="${esc(tech.employee)}">${esc(tech.employee_name)}</option>`).join("");
@@ -1255,12 +1467,6 @@ window.SVC = (function () {
 		$("mobile").addEventListener("keydown", (e) => { if (e.key === "Enter") findCustomer(); });
 		$("new-customer").addEventListener("click", newCustomer);
 		$("nc-save").addEventListener("click", saveNewCustomer);
-		$("dm-save").addEventListener("click", saveNewModel);
-		$("dm-make").addEventListener("change", () => {
-			const isNew = $("dm-make").value === "__new";
-			$("dm-newmake-field").hidden = !isNew;
-			if (isNew) $("dm-newmake").focus();
-		});
 		$("another-device").addEventListener("click", () => {
 			state.device = null; paintDevice(); $("scan").focus();
 		});
@@ -1343,8 +1549,7 @@ window.SVC = (function () {
 			$("sign-modal").hidden = true;
 			saveBooking();
 		});
-		$("generate-invoice").addEventListener("click", generateInvoice);
-		$("mark-delivered").addEventListener("click", askDelivery);
+		$("bill-handover").addEventListener("click", billAndHandOver);
 		$("confirm-delivery").addEventListener("click", confirmDelivery);
 		$("resend-otp").addEventListener("click", async () => {
 			try {
@@ -1374,8 +1579,7 @@ window.SVC = (function () {
 
 		document.addEventListener("keydown", (event) => {
 			if (event.key === "F5") { event.preventDefault(); saveBooking(); }
-			if (event.key === "F6") { event.preventDefault(); generateInvoice(); }
-			if (event.key === "F7") { event.preventDefault(); askDelivery(); }
+			if (event.key === "F6") { event.preventDefault(); billAndHandOver(); }
 			if (event.key === "Escape") {
 				document.querySelectorAll(".modal").forEach((m) => { m.hidden = true; });
 			}

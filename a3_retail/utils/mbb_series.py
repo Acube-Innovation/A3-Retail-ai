@@ -44,9 +44,17 @@ FY_SHORT = FY.split("-")[0]
 
 # US and UR are the used-mobile series (`utils.used`): the same shape and the
 # same sixteen-character ceiling, so their amendments are named the same way.
-LONG = re.compile(r"^(PT|PD)/(SL|SR|US|UR)/" + re.escape(FY) + r"/(\d+)$")
-SHORT = re.compile(r"^(PT|PD)/(SL|SR|US|UR)/" + re.escape(FY_SHORT) + r"/(\d+)-(\d+)$")
+# Any prefix the shop uses, not just the two that shipped — a bill numbered
+# SV/SL/26-27/41 has to amend to SV/SL/26/41-1 like every other one. Two to
+# four upper-case letters is the shape of a prefix; the field is capped at
+# four and nothing shorter than two would be readable on a bill.
+LONG = re.compile(r"^([A-Z]{2,4})/(SL|SR|US|UR)/" + re.escape(FY) + r"/(\d+)$")
+SHORT = re.compile(r"^([A-Z]{2,4})/(SL|SR|US|UR)/" + re.escape(FY_SHORT) + r"/(\d+)-(\d+)$")
 
+# The mapping this app shipped with. It is now only a fallback: the prefix
+# lives on `Branch Profile.invoice_prefix`, where the shop can change it
+# without a deploy, and this is what a branch falls back to while that field
+# is empty. A new branch sets the field; nothing needs adding here.
 PREFIX_BY_BRANCH = {
 	"PhoneXpert Sales PSLA": "PT",
 	"PhoneXpert Sales UK": "PT",
@@ -66,7 +74,14 @@ def _prefix(doc) -> str | None:
 		from a3_retail.utils.branch import get_user_branch
 
 		branch = get_user_branch()
-	return PREFIX_BY_BRANCH.get(branch)
+	if not branch:
+		return None
+
+	# What the shop has set wins; the shipped mapping is only the fallback.
+	# Cached because this runs on the way to naming every single document.
+	on_file = frappe.get_cached_value("Branch Profile", {"branch": branch},
+	                                  "invoice_prefix")
+	return (on_file or "").strip() or PREFIX_BY_BRANCH.get(branch)
 
 
 def _code(doc) -> str | None:

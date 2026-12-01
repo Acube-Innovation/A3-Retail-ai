@@ -22,6 +22,14 @@
 			</div>
 
 			<div class="topbar-right">
+				{#- A repair bench opens the dashboard and then goes straight to the
+				    counter screen; this saves it the trip through the menu. Hidden
+				    on a Sales Only branch, which has no repair bench to go to. -#}
+				{% if me.does_service %}
+				<a class="btn btn-primary btn-icon" href="/retail/service">
+					{% set icon = "wrench" %}{% include "a3_retail/www/retail/_icons.html" %}
+					{{ _("Service POS") }} <kbd class="btn-key">F2</kbd></a>
+				{% endif %}
 				<button class="btn btn-quiet" id="refresh" type="button">{{ _("Refresh") }}</button>
 				<div class="who">
 					<div class="name">{{ me.employee_name }}</div>

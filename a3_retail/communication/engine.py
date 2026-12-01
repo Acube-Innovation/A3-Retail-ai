@@ -394,7 +394,14 @@ def notify(template_key: str, doc=None, to_number: str | None = None, params: di
 
 
 def send_otp(mobile_no: str, otp: str, purpose: str = "General") -> bool:
-	return send_template("portal_otp", mobile_no, {"1": otp, "2": purpose}, stream="Service")
+	"""Send a login or delivery code.
+
+	Meta's Authentication templates take the code and nothing else — a second
+	variable is rejected outright, which is why `purpose` never reaches the
+	message. It stays in the signature because every caller passes it and it
+	says, at the call site, which code this is.
+	"""
+	return send_template("portal_otp", mobile_no, {"1": otp}, stream="Service")
 
 
 # ---------------------------------------------------------------------------

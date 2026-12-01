@@ -3663,3 +3663,84 @@ cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 10px 50%;
 .bkg-table th:first-child, .bkg-table th:last-child { background: #fff4e6; z-index: 3; }
 .bkg-table td:first-child { box-shadow: 1px 0 0 var(--line); }
 .bkg-table td:last-child { box-shadow: -1px 0 0 var(--line); }
+
+/* ---------------------------------------------------------- nav shortcuts
+ * The key that reaches a screen, printed beside its name. Quiet until the
+ * row is hovered or current — it is a reminder, not a label.
+ */
+.side-nav a { position: relative; }
+.side-key {
+	margin-left: auto; padding: 1px 6px; border-radius: 5px;
+	border: 1px solid var(--line); background: #fff;
+	font: 600 10.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+	color: var(--muted); letter-spacing: .2px; opacity: .55;
+	transition: opacity .12s ease;
+}
+.side-nav a:hover .side-key { opacity: 1; }
+.side-nav a.is-active .side-key {
+	opacity: 1; border-color: transparent; background: rgba(255, 255, 255, .22);
+	color: inherit;
+}
+/* Collapsed rail: the name is gone, so the key has nothing to sit beside.
+   The rule above it hides `span:not(.ico)`, and this is a <kbd>. */
+body.side-collapsed .side-key { display: none; }
+
+/* A key hint riding inside a button, rather than beside a nav row. */
+.btn-key {
+	margin-left: 7px; padding: 1px 5px; border-radius: 4px;
+	background: rgba(255, 255, 255, .22);
+	font: 600 10.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+	letter-spacing: .2px;
+}
+.btn-quiet .btn-key, .btn-outline .btn-key {
+	background: #eef1f6; color: var(--muted);
+}
+
+/* ------------------------------------------------- multi-select tiles
+ * Service types and problems are both picked by tapping, more than one at
+ * a time, and let go of with a double-tap. The first service type picked
+ * is the one that becomes the job card's category, so it is marked.
+ */
+.type-grid .type.is-primary { box-shadow: inset 0 0 0 2px var(--brand, #f59e0b); }
+.type-grid .type.is-primary::after {
+	content: "category"; position: absolute; right: 6px; top: 5px;
+	font: 600 9px/1 -apple-system, "Segoe UI", Roboto, sans-serif;
+	letter-spacing: .3px; text-transform: uppercase; opacity: .75;
+}
+.type-grid .type { position: relative; user-select: none; }
+
+/* The problems, as more of the same cards — they sit under the service
+   types in the same column and fill what was two thirds empty space. No
+   icon, so they are shorter than the tiles above and seventeen of them
+   still fit without pushing the column past the fold. */
+.svc-sub { margin-top: 16px; }
+.issue-grid .type { min-height: 0; padding: 9px 8px; }
+.issue-grid .type span { font-size: 12px; line-height: 1.3; }
+.field.top .opt {
+	margin-left: 6px; font-style: normal; font-weight: 500;
+	font-size: 11px; color: var(--muted);
+}
+
+/* A customer panel that has become a form: the boxes stop looking like a
+   read-back, so the counter can see which of them it is expected to fill. */
+.svc-customer input.is-fillable {
+	background: #fff; border-color: var(--line);
+	color: inherit; cursor: text;
+}
+.svc-customer.is-new .svc-cust-hint { color: var(--warn, #b45309); font-weight: 600; }
+
+/* ------------------------------------------------------- admin settings
+ * The owner's half of the settings screen: every branch at once, rather
+ * than the one till the rest of the page answers for.
+ */
+.admin-panel { border-left: 3px solid var(--brand, #f59e0b); }
+.admin-panel .panel-head { flex-wrap: wrap; gap: 10px; }
+.admin-panel .panel-head .panel-note { margin: 0; flex: 1 1 240px; }
+.field.inline { flex-direction: row; align-items: center; gap: 8px; margin: 0; }
+.field.inline span { white-space: nowrap; }
+.set-table { width: 100%; margin-top: 4px; }
+.set-table td small { display: block; color: var(--muted); font-size: 11.5px; }
+.set-table input[type="number"], .set-table input[maxlength="4"] { width: 100%; }
+.set-table select[multiple] { width: 100%; min-width: 190px; padding: 4px; }
+.set-row.tight { padding: 0; border: 0; background: none; }
+.set-row.tight span { font-size: 12.5px; }

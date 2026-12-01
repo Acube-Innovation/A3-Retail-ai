@@ -5,26 +5,36 @@
     screens every branch needs. A Sales Only shop has no technician, so the
     repair screens are not shown to it, and a Service Only bench has no retail
     counter. `me.does_sales` / `me.does_service` come from the Branch Profile.
+
+    The sixth is a keyboard shortcut, shown beside the name and handled in
+    `a3_branch.js`. The two repair screens sit directly under the dashboard
+    because on a service bench they are the two the day is spent in — not
+    buried below the retail screens a repair branch never opens.
+
+    One key, no modifier, the way the rest of the app already works. F2 and F3
+    because the neighbours are taken: F4 to F6 are the service counter's own
+    actions and F9 is the sales till's, and a navigation key that stole one of
+    those would be worse than no shortcut at all.
 -#}
 {%- set nav = [
-	("dashboard", "Dashboard", "/retail/dashboard", "grid", ""),
-	("sales", "Sales POS", "/retail/sales", "tag", "sales"),
-	("customers", "Customers", "/retail/customers", "users", ""),
-	("bills", "Bills", "/retail/bills", "file", ""),
-	("returns", "Sales Return", "/retail/returns", "refresh", "sales"),
-	("expenses", "Expenses", "/retail/expenses", "cash", ""),
-	("cashbank", "Cash & Bank", "/retail/cashbank", "wallet", ""),
-	("reports", "Reports", "/retail/reports", "chart", ""),
-	("stock", "Stock", "/retail/stock", "box", ""),
-	("purchases", "Purchases", "/retail/purchases", "truck", ""),
-	("suppliers", "Suppliers", "/retail/suppliers", "users", ""),
-	("debit_notes", "Debit Notes", "/retail/debit_notes", "draft", ""),
-	("services", "Service POS", "/retail/service", "wrench", "service"),
-	("bookings", "Service Bookings", "/retail/bookings", "clipboard", "service"),
-	("emi", "EMI", "/retail/emi", "percent", "sales"),
-	("spares", "Spare Parts", "/retail/parts", "chip", "service"),
-	("accessories", "Accessories", "/retail/parts?kind=accessories", "plug", "sales"),
-	("settings", "Settings", "/retail/settings", "gear", ""),
+	("dashboard", "Dashboard", "/retail/dashboard", "grid", "", ""),
+	("services", "Service POS", "/retail/service", "wrench", "service", "F2"),
+	("bookings", "Service Bookings", "/retail/bookings", "clipboard", "service", "F3"),
+	("sales", "Sales POS", "/retail/sales", "tag", "sales", ""),
+	("customers", "Customers", "/retail/customers", "users", "", ""),
+	("bills", "Bills", "/retail/bills", "file", "", ""),
+	("returns", "Sales Return", "/retail/returns", "refresh", "sales", ""),
+	("expenses", "Expenses", "/retail/expenses", "cash", "", ""),
+	("cashbank", "Cash & Bank", "/retail/cashbank", "wallet", "", ""),
+	("reports", "Reports", "/retail/reports", "chart", "", ""),
+	("stock", "Stock", "/retail/stock", "box", "", ""),
+	("purchases", "Purchases", "/retail/purchases", "truck", "", ""),
+	("suppliers", "Suppliers", "/retail/suppliers", "users", "", ""),
+	("debit_notes", "Debit Notes", "/retail/debit_notes", "draft", "", ""),
+	("emi", "EMI", "/retail/emi", "percent", "sales", ""),
+	("spares", "Spare Parts", "/retail/parts", "chip", "service", ""),
+	("accessories", "Accessories", "/retail/parts?kind=accessories", "plug", "sales", ""),
+	("settings", "Settings", "/retail/settings", "gear", "", ""),
 ] -%}
 {%- set does_sales = me.does_sales if me is defined and me and me.does_sales is defined else true -%}
 {%- set does_service = me.does_service if me is defined and me and me.does_service is defined else true -%}
@@ -33,12 +43,14 @@
 	<a class="side-brand" href="/retail">{% include "a3_retail/www/retail/_mark.html" %}</a>
 
 	<nav class="side-nav">
-		{% for key, label, href, icon, needs in nav %}
+		{% for key, label, href, icon, needs, shortcut in nav %}
 			{% if (needs == "sales" and not does_sales) or (needs == "service" and not does_service) %}
 			{# not this kind of branch #}
 			{% elif href %}
-			<a href="{{ href }}" class="{{ 'is-active' if active == key else '' }}">
-				{% include "a3_retail/www/retail/_icons.html" %}<span>{{ _(label) }}</span></a>
+			<a href="{{ href }}" class="{{ 'is-active' if active == key else '' }}"
+			   {% if shortcut %}data-shortcut="{{ shortcut }}"{% endif %}>
+				{% include "a3_retail/www/retail/_icons.html" %}<span>{{ _(label) }}</span>
+				{% if shortcut %}<kbd class="side-key">{{ shortcut }}</kbd>{% endif %}</a>
 			{% else %}
 			<span class="side-soon" title="{{ _('Coming next') }}">
 				{% include "a3_retail/www/retail/_icons.html" %}<span>{{ _(label) }}</span></span>

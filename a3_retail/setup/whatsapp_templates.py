@@ -2,9 +2,12 @@
 # For license information, please see license.txt
 """The messages PhoneXpert sends its customers, as WhatsApp templates.
 
-Every one of these is **Utility**: it is sent because the customer did
+All but one of these are **Utility**: sent because the customer did
 something — bought a phone, left a device for repair, collected it — and never
-because the shop has an offer on. That matters beyond tidiness. Marketing
+because the shop has an offer on. The exception is the login code, which is
+**Authentication**, Meta's own category for a one-time password.
+
+Keeping them out of Marketing matters beyond tidiness. Marketing
 templates are gated by opt-in, by quiet hours and by a daily cap
 (`engine.compliance_block`), so a customer who opted out of offers would never
 receive their own invoice if these were categorised Marketing. Meta decides the
@@ -24,7 +27,7 @@ import frappe
 
 REVIEW_BUTTON = {"button_type": "URL", "text": "Rate us on Google", "url_suffix": ""}
 
-# key, Meta name, what it is for, body, parameters, buttons, attachment
+# key, Meta name, category, what it is for, body, parameters, buttons, attachment
 TEMPLATES = [
 	{
 		"key": "sale_invoice",
@@ -98,6 +101,21 @@ TEMPLATES = [
 		           ("name", None, "Text")],
 		"buttons": [REVIEW_BUTTON],
 	},
+	{
+		# `engine.send_otp` has always named this template; until now nothing
+		# defined it, so every portal login and every delivery OTP failed with
+		# "no template name" and the customer waited for a code that was never
+		# sent. Authentication is Meta's own category for a one-time password:
+		# the code is the only variable it will accept, which is why `purpose`
+		# is kept out of the body.
+		"key": "portal_otp",
+		"meta_name": "portal_login_otp",
+		"stream": "Service",
+		"category": "Authentication",
+		"body": ("{{1}} is your PhoneXpert verification code.\n\n"
+		         "For your security, do not share this code with anyone."),
+		"params": [("otp", None, "Text")],
+	},
 ]
 
 FOOTER = "PhoneXpert"
@@ -121,7 +139,7 @@ def ensure_templates() -> dict:
 		doc.template_key = spec["key"]
 		doc.meta_template_name = spec["meta_name"]
 		doc.stream = spec.get("stream", "Service")
-		doc.category = "Utility"
+		doc.category = spec.get("category", "Utility")
 		doc.language = "en"
 		doc.is_active = 1
 		doc.header_type = spec.get("header_type", "None")
