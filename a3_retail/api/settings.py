@@ -73,7 +73,7 @@ def _printers(branch: str) -> list[dict]:
 		"Branch Printer",
 		filters={"branch": branch},
 		fields=["name", "printer_label", "printer_type", "queue", "till",
-		        "is_default", "direct_print", "copies", "paper_size",
+		        "is_default", "direct_print", "auto_print", "copies", "paper_size",
 		        "print_format", "send_raw", "is_active", "notes"],
 		order_by="printer_type asc, printer_label asc")
 
@@ -105,7 +105,7 @@ def my_printers() -> dict:
 	return {"printers": frappe.get_all(
 		"Branch Printer",
 		filters={"branch": me.branch, "is_active": 1, "direct_print": 1},
-		fields=["printer_type", "queue", "till", "is_default", "copies",
+		fields=["printer_type", "queue", "till", "is_default", "auto_print", "copies",
 		        "send_raw", "print_format"],
 		order_by="is_default desc, printer_label asc")}
 
@@ -144,6 +144,7 @@ def save_printer(data) -> dict:
 
 	doc.is_default = cint(data.get("is_default"))
 	doc.direct_print = cint(data.get("direct_print"))
+	doc.auto_print = cint(data.get("auto_print")) and doc.direct_print
 	doc.send_raw = cint(data.get("send_raw"))
 	doc.is_active = cint(data.get("is_active", 1))
 	doc.copies = cint(data.get("copies") or 1)
@@ -665,6 +666,9 @@ def save_admin_printer(branch: str, data) -> dict:
 		             title=_("Which printer?"))
 
 	doc.direct_print = cint(fields.get("direct_print"))
+	# A dialogue that opened by itself after every sale would be worse than
+	# no automatic printing, so one cannot be set without the other.
+	doc.auto_print = cint(fields.get("auto_print")) and doc.direct_print
 	doc.send_raw = cint(fields.get("send_raw"))
 	doc.is_active = cint(fields.get("is_active", 1))
 	doc.is_default = cint(fields.get("is_default"))

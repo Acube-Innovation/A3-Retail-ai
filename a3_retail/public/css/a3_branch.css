@@ -3776,3 +3776,9 @@ body.side-collapsed .side-key { display: none; }
 	border-radius: 999px; background: #fff7ed; color: #b45309;
 	font-size: 10.5px; font-weight: 700; letter-spacing: .3px;
 	text-transform: uppercase; vertical-align: middle; }
+
+/* The branch a page is reporting on, when the person may see more than one. */
+.cb-branch { display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+	margin: 0 0 14px; }
+.cb-branch .field.inline span { font-size: 12.5px; color: var(--muted); }
+.cb-branch select { min-width: 230px; }

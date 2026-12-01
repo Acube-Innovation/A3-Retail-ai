@@ -172,22 +172,30 @@ class TestATillWithNoHelperStillWorks(FrappeTestCase):
 		                "the last thing printDoc does, when nothing else "
 		                "applied, is open the dialogue")
 
-	def test_the_till_s_own_section_still_asks_only_what_kind(self):
-		"""Under kiosk printing the name is Windows' business: the till has
-		one default printer and the app only needs to know what kind of thing
-		it is.
-
-		That holds for the counter's half of the screen and no longer for the
-		owner's. With the print helper running, a *named* queue is the whole
-		mechanism — it is what lets a sticker and a bill go to two different
-		printers at once — so the admin panel does ask for names.
+	def test_the_kiosk_answer_is_still_there_for_a_till_with_no_helper(self):
+		"""Not every till will have the helper on day one. Chrome started
+		with --kiosk-printing still prints to the machine's default without
+		a dialogue, and that path needs no printer name — only what kind of
+		thing the default is. It stays.
 		"""
 		js = _source("public", "js", "a3_settings.js")
-		own = js[:js.index("// --------------------------------------------------------------- admin")]
-		self.assertNotIn("pf-queue", own)
-		self.assertNotIn("printer_label", own)
-		self.assertIn("kiosk-kind", own,
-		              "the kind is the only thing the till asks about its own printer")
+		own = js[:js.index("// ----------------------------------------------- this till's printers")]
+		self.assertIn("kiosk-kind", own)
+		self.assertIn("kioskPrinting", own)
+		self.assertNotIn("printer_label", own,
+		                 "the kiosk half never needs a printer's name")
+
+	def test_the_till_can_also_name_its_own_printers(self):
+		"""With the helper running a *named* queue is the whole mechanism,
+		and only this machine can see what is plugged into it. The counter
+		used to have to telephone the owner to have them named."""
+		js = _source("public", "js", "a3_settings.js")
+		mine = js[js.index("// ----------------------------------------------- this till's printers"):]
+		mine = mine[:mine.index("// --------------------------------------------------------------- admin")]
+		self.assertIn("printer_label", mine)
+		self.assertIn("mine-queue", mine)
+		self.assertIn("auto_print", mine,
+		              "several printers at once is the point of it")
 
 	def test_the_owner_s_section_does_ask_for_the_name(self):
 		js = _source("public", "js", "a3_settings.js")

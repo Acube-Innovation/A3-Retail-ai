@@ -19,7 +19,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, nowdate
 
-from a3_retail.api import date_window, require_permission
+from a3_retail.api import date_window, require_branch_access, require_permission
 from a3_retail.api.staff import _me
 
 
@@ -51,10 +51,33 @@ def _accounts(company: str) -> list[dict]:
 	)
 
 
+def _looking_at(employee, branch: str | None) -> str:
+	"""Which branch the page is showing.
+
+	Their own unless they asked for another and are allowed it. The check is
+	`require_branch_access`, the same one the rest of the app uses, so a
+	counter sees its own drawer and nobody else's — and an owner, or a till
+	the owner has granted another counter, sees what they have been given.
+
+	Reading is all this widens. Banking cash still happens at the branch the
+	person is actually working, because that is a movement of real money and
+	posting it against a branch somebody is merely looking at would be a
+	cash difference at two counters at once.
+	"""
+	wanted = (branch or "").strip()
+	if not wanted or wanted == employee.branch:
+		return employee.branch
+	require_branch_access(wanted)
+	if not frappe.db.exists("Branch Profile", {"branch": wanted}):
+		frappe.throw(_("There is no branch called {0}.").format(wanted))
+	return wanted
+
+
 @frappe.whitelist()
-def summary() -> dict:
-	"""What this branch holds, in the drawer and at the bank."""
+def summary(branch: str | None = None) -> dict:
+	"""What a branch holds, in the drawer and at the bank."""
 	employee = _me()
+	employee.branch = _looking_at(employee, branch)
 	centres = _branch_cost_centres(employee.branch)
 	accounts = _accounts(_company())
 	if not centres or not accounts:
@@ -94,9 +117,11 @@ def summary() -> dict:
 
 
 @frappe.whitelist()
-def transactions(limit: int = 40, account: str | None = None, filters=None) -> dict:
+def transactions(limit: int = 40, account: str | None = None, filters=None,
+                 branch: str | None = None) -> dict:
 	"""Money in and money out, newest first, within whatever window was asked."""
 	employee = _me()
+	employee.branch = _looking_at(employee, branch)
 	centres = _branch_cost_centres(employee.branch)
 	if not centres:
 		return {"branch": employee.branch, "rows": [],

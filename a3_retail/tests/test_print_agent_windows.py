@@ -221,3 +221,67 @@ class TestTheScreenSide(FrappeTestCase):
 		            encoding="utf-8").read()
 		for button in ("done-print", "done-thermal", "done-label"):
 			self.assertIn(button, html, button)
+
+
+class TestSeveralPrintersAtOnce(FrappeTestCase):
+	"""A counter can mark more than one printer automatic, and they all go
+	together when a sale is finished."""
+
+	def _js(self, name):
+		return open(frappe.get_app_path("a3_retail", "public", "js", name),
+		            encoding="utf-8").read()
+
+	def test_the_flag_exists_and_needs_a_silent_printer(self):
+		meta = frappe.get_meta("Branch Printer")
+		self.assertTrue(meta.has_field("auto_print"))
+		self.assertEqual(meta.get_field("auto_print").depends_on, "direct_print")
+
+	def test_it_cannot_be_set_without_direct_print(self):
+		"""A dialogue that opened by itself after every sale would be worse
+		than no automatic printing."""
+		api = _src().replace("\t", "")          # agent source is not the one
+		settings = open(frappe.get_app_path("a3_retail", "api", "settings.py"),
+		                encoding="utf-8").read()
+		self.assertIn('cint(data.get("auto_print")) and doc.direct_print', settings)
+		self.assertIn('cint(fields.get("auto_print")) and doc.direct_print', settings)
+
+	def test_they_go_at_once_rather_than_one_after_another(self):
+		block = self._js("a3_branch.js")
+		block = block[block.index("async function printAuto(parts)"):]
+		block = block[:block.index("\n\t/** The document as this")]
+		self.assertIn("Promise.all(jobs)", block)
+
+	def test_a_thermal_slip_is_not_sent_as_a_pdf(self):
+		"""A PDF sent raw to a thermal printer comes out as pages of binary
+		and empties the roll."""
+		block = self._js("a3_branch.js")
+		block = block[block.index("async function bytesFor(printer, base)"):]
+		block = block[:block.index("\n\t/**")]
+		self.assertIn('printer.printer_type === "Thermal" && printer.send_raw', block)
+		self.assertIn("a3_retail.api.receipt.thermal_bytes", block)
+
+	def test_the_slip_is_never_printed_twice(self):
+		"""`printReceipt` is the older thermal-only path and still runs on
+		most tills; both firing would give the counter two slips."""
+		block = self._js("a3_pos.js")
+		at = block.index("A3.printAuto({ doctype: \"Sales Invoice\"")
+		block = block[at:at + 600]
+		self.assertIn('sent.some((p) => p.printer_type === "Thermal")', block)
+		self.assertIn("return A3.printReceipt", block)
+
+	def test_the_till_can_set_its_own_printers_now(self):
+		"""It used to be the owner's job alone, so a counter that could see
+		its printers had to telephone somebody to name them."""
+		js = self._js("a3_settings.js")
+		self.assertIn("function paintMyPrinters()", js)
+		self.assertIn("a3_retail.api.settings.save_printer", js)
+		self.assertIn("a3_retail.api.settings.remove_printer", js)
+
+	def test_the_till_stamps_its_own_name_on_them(self):
+		"""A queue name only means something on the machine it is plugged
+		into; two tills at one branch each have their own."""
+		js = self._js("a3_settings.js")
+		block = js[js.index("async function saveMine(row)"):]
+		block = block[:block.index("\n\tasync function removeMine")]
+		self.assertIn("till: state.host", block)
+		self.assertIn("A3.tillHost()", js)
