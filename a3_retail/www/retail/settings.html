@@ -39,6 +39,13 @@
 					<h2>{{ _("Printing") }}</h2>
 				</div>
 				<div id="till-printing"></div>
+
+				{#- The printers themselves. This used to be the owner's job
+				    alone, which meant a counter that could see its own
+				    printers had to telephone somebody to name them. -#}
+				<h3 class="set-sub">{{ _("This till's printers") }}</h3>
+				<div id="till-printers"></div>
+
 				<p class="panel-note">{{ _("This is about this one till. Another counter
 					at the same branch answers for itself.") }}</p>
 			</section>

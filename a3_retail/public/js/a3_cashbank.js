@@ -45,11 +45,14 @@
 			});
 		}
 		try {
+			// Every section on this page answers for the same branch, so it
+			// is asked once and passed to both.
+			const branch = $("filter-branch").value || null;
 			const [sums, txns] = await Promise.all([
-				A3.call("a3_retail.api.cashbank.summary"),
+				A3.call("a3_retail.api.cashbank.summary", { branch }),
 				A3.call("a3_retail.api.cashbank.transactions",
 					{ limit: 50, account: $("filter-account").value || null,
-					  filters: sheet ? sheet.get() : {} }),
+					  filters: sheet ? sheet.get() : {}, branch }),
 			]);
 			state.accounts = [...(sums.cash || []), ...(sums.banks || [])];
 			paintTiles(sums);
@@ -196,8 +199,51 @@
 		}
 	}
 
+	/** The branches this person may look at.
+	 *
+	 *  The same list the picker at the top of every screen uses, so a till
+	 *  granted another counter sees it here too and nobody maintains two
+	 *  ideas of who may see what.
+	 */
+	async function fillBranches() {
+		let ctx;
+		try {
+			ctx = await A3.call("a3_retail.api.staff.session_context");
+		} catch (error) {
+			return;                       // the page still works for one branch
+		}
+		const branches = (ctx && ctx.branches) || [];
+		if (branches.length < 2) return;  // nothing to choose between
+
+		$("filter-branch").innerHTML = branches.map((name) =>
+			`<option value="${esc(name)}"${name === state.branch ? " selected" : ""}>${
+				esc(name)}</option>`).join("");
+		$("branch-row").hidden = false;
+		$("filter-branch").addEventListener("change", () => {
+			markWhoseMoney();
+			load();
+		});
+		markWhoseMoney();
+	}
+
+	/** Banking cash moves real money, so it happens at the branch the person
+	 *  is actually working — not at one they are merely reading. */
+	function markWhoseMoney() {
+		const showing = $("filter-branch").value || state.branch;
+		const mine = showing === state.branch;
+		const button = $("new-deposit");
+		button.disabled = !mine;
+		button.title = mine ? ""
+			: "You are looking at " + showing + ". Switch to it at the top of "
+			  + "the screen to bank its cash.";
+		$("branch-note").textContent = mine
+			? ""
+			: "Looking at " + showing + " — figures only, no banking from here.";
+	}
+
 	function start(options) {
 		state.branch = options.branch;
+		fillBranches();
 		$("new-deposit").addEventListener("click", open);
 		$("d-cancel").addEventListener("click", close);
 		$("d-save").addEventListener("click", save);

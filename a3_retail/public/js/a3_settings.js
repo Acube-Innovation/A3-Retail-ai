@@ -23,7 +23,7 @@
 	const $ = (id) => document.getElementById(id);
 
 	const state = { branch: "", bill: {}, kinds: ["Thermal", "Label", "A4"],
-	                admin: null, access: null };
+	                admin: null, access: null, printers: [], seen: [], host: "" };
 
 	function esc(v) {
 		return String(v == null ? "" : v)
@@ -194,11 +194,138 @@
 			const out = await A3.call("a3_retail.api.settings.overview", {});
 			state.bill = out.bill || {};
 			state.kinds = out.kinds || state.kinds;
+			state.printers = out.printers || [];
 		} catch (err) {
 			say(A3.plain ? A3.plain(err) : String(err && err.message || err), "warn");
 		}
 		paintTill();
 		paintBill();
+		paintMyPrinters();
+	}
+
+	// ----------------------------------------------- this till's printers
+	//
+	// Only this machine can see what is plugged into it, so this is the one
+	// screen where the list can be discovered rather than typed. The owner
+	// can set the same things for any branch from the panel below; this is
+	// here so a counter that can see its printers does not have to telephone
+	// anybody to have them named.
+
+	async function paintMyPrinters() {
+		const box = $("till-printers");
+		if (!box) return;
+
+		let seen = [];
+		try {
+			// The name of this computer, because a queue name only means
+			// something on the machine it is plugged into — two tills at one
+			// branch each have their own.
+			state.host = (await A3.tillHost()) || "";
+			seen = await A3.agentPrinters();
+		} catch (err) {
+			seen = [];
+		}
+		state.seen = seen;
+
+		if (!seen.length && !(state.printers || []).length) {
+			box.innerHTML = `<p class="panel-note">The print helper is not
+				answering on this computer, so there is nothing to set up here
+				yet. Install it and reload this page.</p>`;
+			return;
+		}
+
+		const rows = (state.printers || []);
+		box.innerHTML = `
+			<table class="bill-table set-table">
+				<thead><tr><th>What to call it</th><th>Kind</th>
+					<th>Printer on this computer</th><th>No dialogue</th>
+					<th>Print automatically</th><th>Copies</th><th></th></tr></thead>
+				<tbody>${rows.map(myRow).join("") + myRow({})}</tbody>
+			</table>
+			<datalist id="mine-seen">${seen.map((p) =>
+				`<option value="${esc(p.queue)}"></option>`).join("")}</datalist>
+			<p class="panel-note">${seen.length
+				? `The helper sees ${seen.length} printer(s) on this computer.`
+				: "The helper is not answering, so the list is from what was "
+				  + "saved earlier."}
+				Tick <b>Print automatically</b> on as many as you like — they all
+				go at once when a sale is completed or a booking saved.</p>`;
+
+		box.querySelectorAll(".mine-save").forEach((b) =>
+			b.addEventListener("click", () => saveMine(b.closest("tr"))));
+		box.querySelectorAll(".mine-del").forEach((b) =>
+			b.addEventListener("click", () => removeMine(b.closest("tr"))));
+		// Automatic only makes sense without a dialogue in the way.
+		box.querySelectorAll(".mine-direct").forEach((b) =>
+			b.addEventListener("change", () => {
+				const auto = b.closest("tr").querySelector(".mine-auto");
+				auto.disabled = !b.checked;
+				if (!b.checked) auto.checked = false;
+			}));
+	}
+
+	function myRow(row) {
+		const isNew = !row.name;
+		const kinds = state.kinds || ["Thermal", "Label", "A4"];
+		return `<tr data-name="${esc(row.name || "")}">
+			<td><input class="mine-label" value="${esc(row.printer_label || "")}"
+			           placeholder="${isNew ? "add one…" : ""}"></td>
+			<td><select class="mine-kind">${kinds.map((k) =>
+				`<option value="${esc(k)}"${k === row.printer_type ? " selected" : ""}>${
+					esc(k)}</option>`).join("")}</select></td>
+			<td><input class="mine-queue" list="mine-seen" value="${esc(row.queue || "")}"
+			           placeholder="pick or type"></td>
+			<td><label class="set-row tight"><input type="checkbox" class="mine-direct"${
+				row.direct_print ? " checked" : ""}><span></span></label></td>
+			<td><label class="set-row tight"><input type="checkbox" class="mine-auto"${
+				row.auto_print ? " checked" : ""}${row.direct_print ? "" : " disabled"}>
+				<span></span></label></td>
+			<td><input class="mine-copies" type="number" min="1" max="10"
+			           value="${Number(row.copies) || 1}"></td>
+			<td class="nowrap"><button class="btn btn-sm btn-outline mine-save">Save</button>${
+				isNew ? "" : '<button class="btn btn-sm btn-quiet mine-del">Remove</button>'}</td>
+		</tr>`;
+	}
+
+	async function saveMine(row) {
+		const kind = row.querySelector(".mine-kind").value;
+		const direct = row.querySelector(".mine-direct").checked;
+		try {
+			const out = await A3.call("a3_retail.api.settings.save_printer", {
+				data: {
+					name: row.dataset.name || "",
+					printer_label: row.querySelector(".mine-label").value.trim(),
+					printer_type: kind,
+					queue: row.querySelector(".mine-queue").value.trim(),
+					// The queue name belongs to this computer, so it is
+					// stamped with this computer — another till at the same
+					// branch has its own printers under its own name.
+					till: state.host || "",
+					direct_print: direct ? 1 : 0,
+					auto_print: direct && row.querySelector(".mine-auto").checked ? 1 : 0,
+					copies: row.querySelector(".mine-copies").value,
+					send_raw: kind === "A4" ? 0 : 1,
+					is_active: 1,
+				},
+			});
+			state.printers = out.printers || [];
+			say("Saved.", "ok");
+			paintMyPrinters();
+		} catch (err) {
+			say(A3.plain ? A3.plain(err) : String(err && err.message || err), "warn");
+		}
+	}
+
+	async function removeMine(row) {
+		try {
+			const out = await A3.call("a3_retail.api.settings.remove_printer",
+			                          { name: row.dataset.name });
+			state.printers = out.printers || [];
+			say("Removed.", "ok");
+			paintMyPrinters();
+		} catch (err) {
+			say(A3.plain ? A3.plain(err) : String(err && err.message || err), "warn");
+		}
 	}
 
 	// --------------------------------------------------------------- admin
@@ -666,8 +793,10 @@
 			if (!queues || !queues.length) return;
 			await A3.call("a3_retail.api.settings.seen_printers", {
 				queues: queues.map((p) => p.queue),
-				till: (navigator.userAgentData && navigator.userAgentData.platform)
-					|| navigator.platform || "",
+				// The helper's own name for this computer, which is what the
+				// printers are stamped with — not the browser's guess at an
+				// operating system.
+				till: (await A3.tillHost()) || "",
 			});
 		} catch (err) {
 			/* no helper on this till, which is a normal state of affairs */

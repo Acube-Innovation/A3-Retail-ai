@@ -1474,7 +1474,18 @@ window.POS = (function () {
 		// If this till has a thermal printer set to skip the dialogue, the
 		// slip is already printing by the time the card appears. If it has
 		// not, nothing happens here and the buttons above still work.
-		A3.printReceipt(result.invoice).then((printed) => {
+		// Everything the till is set to print by itself — the slip, and the
+		// sheet too if somebody ticked it. They go together.
+		//
+		// `printReceipt` is the older, thermal-only path and is still what
+		// most tills use. It runs only when `printAuto` did not already
+		// send the slip, or the counter would get two of them.
+		A3.printAuto({ doctype: "Sales Invoice", name: result.invoice })
+			.then((sent) => {
+				if (sent.some((p) => p.printer_type === "Thermal")) return true;
+				return A3.printReceipt(result.invoice);
+			})
+			.then((printed) => {
 			if (!printed) return;
 			$("done-note").textContent += " · receipt printed";
 			// It is already in the customer's hand; the button would only

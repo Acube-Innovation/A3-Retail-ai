@@ -34,6 +34,17 @@
 		</header>
 
 		<main class="content">
+			{#- One branch at a time, and it drives everything below: the
+			    tiles, the accounts and the list. Drawn only when the person
+			    may see more than their own, so a counter never wonders what
+			    it is for. -#}
+			<div class="cb-branch" id="branch-row" hidden>
+				<label class="field inline" for="filter-branch">
+					<span>{{ _("Branch") }}</span>
+					<select id="filter-branch"></select></label>
+				<span class="muted" id="branch-note"></span>
+			</div>
+
 			<section class="ctiles" id="tiles"></section>
 
 			<section class="svc-panel">

@@ -1198,6 +1198,63 @@ window.A3 = (function () {
 	}
 
 	/**
+	 * Everything this till prints by itself when a document is finished.
+	 *
+	 * A counter can mark more than one printer "print automatically", and
+	 * they all go at once rather than one after another — the sticker, the
+	 * slip and the bill are three different machines and there is no reason
+	 * for the second to wait on the first.
+	 *
+	 * Silent or nothing. A dialogue that opened by itself after every sale
+	 * would be worse than no automatic printing, so a printer that cannot
+	 * be reached is skipped and the counter presses Print as before.
+	 *
+	 * Returns the printers that took a job, so the screen can say so.
+	 */
+	async function printAuto(parts) {
+		if (agentDown) return [];
+		const printers = await myPrinters();
+		if (!printers.length) return [];
+		const host = await thisTill();
+		if (agentDown || !host) return [];
+
+		const wanted = printers.filter(
+			(p) => p.auto_print && (!p.till || p.till === host));
+		if (!wanted.length) return [];
+
+		const base = typeof parts === "string" ? printParts(parts) : (parts || {});
+		const jobs = wanted.map(async (printer) => {
+			// Each kind wants the document in its own shape, and getting this
+			// wrong is not a formatting problem — a PDF sent raw to a thermal
+			// printer comes out as pages of binary and empties the roll.
+			const data = await bytesFor(printer, base);
+			if (!data) return null;
+			const took = await toAgent(printer, printer.send_raw ? "raw" : "doc",
+			                           data, base.name || "");
+			return took ? printer : null;
+		});
+		return (await Promise.all(jobs)).filter(Boolean);
+	}
+
+	/** The document as this particular printer needs it. */
+	async function bytesFor(printer, base) {
+		// A thermal slip is ESC/POS built by the server, not a rendered PDF.
+		if (printer.printer_type === "Thermal" && printer.send_raw
+		    && base.doctype === "Sales Invoice" && base.name) {
+			try {
+				const slip = await call("a3_retail.api.receipt.thermal_bytes",
+				                        { invoice: base.name });
+				return (slip && slip.data) || "";
+			} catch (err) {
+				return "";
+			}
+		}
+		const want = Object.assign({}, base);
+		if (printer.print_format) want.format = printer.print_format;
+		return documentBytes(want);
+	}
+
+	/**
 	 * Print a submitted bill's thermal slip, if this till can do it silently.
 	 *
 	 * Called the moment a sale is finished, so the paper is coming out of the
@@ -1451,7 +1508,8 @@ window.A3 = (function () {
 		call, login, logout, money, shortTime, csrfToken, plain, toast,
 		mountBranchPicker, datePicker, mountDates, photoPicker, filterSheet,
 		fitNumbers, printDoc, viewDoc, printUrl, printParts, pincode,
-		printReceipt, printerFor, printSilently, agentPrinters,
+		printReceipt, printerFor, printSilently, printAuto, agentPrinters,
+		tillHost: thisTill,
 		kioskPrinting, setKioskPrinting, defaultKind, setDefaultKind,
 		canPrintSilently, printTestPage,
 	};
