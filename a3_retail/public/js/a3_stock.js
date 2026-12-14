@@ -204,6 +204,9 @@ window.STOCK = (function () {
 					<td class="bill-actions">
 						${warranty ? ""
 							: `<button class="btn btn-outline btn-sm" data-ask="${index}">Request</button>`}
+						${(state.boot.can || {}).see_costs
+							? `<button class="btn btn-quiet btn-sm" data-card="${index}">View</button>`
+							: ""}
 						<button class="btn btn-quiet btn-sm" data-edit="${index}">Edit</button>
 					</td>
 				</tr>`).join("")}</tbody>
@@ -221,6 +224,78 @@ window.STOCK = (function () {
 		$("stock-wrap").querySelectorAll("[data-edit]").forEach((node) => {
 			node.addEventListener("click", () => openItem(state.rows[Number(node.dataset.edit)]));
 		});
+		$("stock-wrap").querySelectorAll("[data-card]").forEach((node) => {
+			node.addEventListener("click", () => openItemCard(state.rows[Number(node.dataset.card)]));
+		});
+	}
+
+	/** Everything behind one line that the list has no room for: what it cost,
+	 *  what the shelf is worth, what it sells for, and where it is sitting.
+	 *
+	 *  Read-only on purpose — Edit is next to it for changing anything. The
+	 *  figures are a manager's, so the button is only offered when bootstrap
+	 *  says so, and `item_card` refuses it anyway if it is reached another way. */
+	async function openItemCard(row) {
+		$("card-title").textContent = row.item_name;
+		$("card-note").textContent = row.item_code;
+		$("card-body").innerHTML = '<div class="pos-loading">Reading the figures…</div>';
+		$("card-modal").hidden = false;
+
+		let data;
+		try {
+			data = await A3.call("a3_retail.api.stock.item_card", { item_code: row.item_code });
+		} catch (error) {
+			$("card-body").innerHTML = `<div class="rep-empty"><b>Could not read that item</b>
+				<span>${esc(error.message || "")}</span></div>`;
+			return;
+		}
+
+		const margin = data.selling_rate && data.valuation_rate
+			? ((data.selling_rate - data.valuation_rate) / data.selling_rate * 100) : 0;
+
+		$("card-note").textContent = [data.item_code, data.item_group, data.brand]
+			.filter(Boolean).join(" · ");
+		$("card-body").innerHTML = `
+			<div class="ctiles stk-card-tiles">
+				<div class="ctile">
+					<div class="ctile-label">Selling price</div>
+					<div class="ctile-value">${money(data.selling_rate)}</div>
+					<div class="ctile-sub">at the counter</div></div>
+				<div class="ctile">
+					<div class="ctile-label">Purchase price</div>
+					<div class="ctile-value">${money(
+						data.purchase_rate || data.last_purchase_rate)}</div>
+					<div class="ctile-sub">${data.purchase_rate
+						? "the buying list" : "what it last cost"}</div></div>
+				<div class="ctile">
+					<div class="ctile-label">Average cost</div>
+					<div class="ctile-value">${money(data.valuation_rate)}</div>
+					<div class="ctile-sub">per piece on hand</div></div>
+				<div class="ctile">
+					<div class="ctile-label">Stock value</div>
+					<div class="ctile-value">${money(data.stock_value)}</div>
+					<div class="ctile-sub">${qty(data.on_hand)} ${esc(data.stock_uom)}
+						in all</div></div>
+			</div>
+			<p class="muted">${data.selling_rate && data.valuation_rate
+				? `Margin ${margin.toFixed(1)}% — ${money(data.selling_rate - data.valuation_rate)}
+					a piece over what it is carried at.`
+				: "No margin to show until the item has both a selling price and stock."}
+				${data.reorder_level ? ` Reorder at ${qty(data.reorder_level)}.` : ""}
+				${data.has_serial_no ? " Tracked by IMEI." : ""}
+				${data.disabled ? " <b>Not for sale.</b>" : ""}</p>
+			${data.branches.length ? `<table class="bill-table">
+				<thead><tr><th>Branch</th><th>Warehouse</th><th class="num">Available</th>
+					<th class="num">Reserved</th><th class="num">Value</th></tr></thead>
+				<tbody>${data.branches.map((b) => `<tr>
+					<td><b>${esc(b.branch || "Unassigned")}</b></td>
+					<td class="nowrap">${esc(b.warehouse)}</td>
+					<td class="num strong">${qty(b.available)}</td>
+					<td class="num">${qty(b.reserved_qty)}</td>
+					<td class="num">${money(b.stock_value)}</td>
+				</tr>`).join("")}</tbody>
+			</table>` : `<div class="rep-empty"><b>Not on any shelf</b>
+				<span>Nothing of this item is in stock anywhere in the chain.</span></div>`}`;
 	}
 
 	/** Correct an item from the shop floor. A typo in a name, a missing HSN or a
@@ -1923,10 +1998,16 @@ window.STOCK = (function () {
 	}
 
 	function openNewItem() {
+		// Typable, not picked: the category or the make of the thing in the
+		// rep's hand is routinely one the catalogue has never carried, and the
+		// list is 160 entries long to walk. A `datalist` searches on any part of
+		// the name and still takes an answer that is not in it — the server
+		// matches an existing one however it was typed, so this does not become
+		// Samsung beside SAMSUNG.
 		const groups = (state.boot.item_groups || []).map((group) =>
-			`<option value="${esc(group)}">${esc(group)}</option>`).join("");
-		const brands = `<option value="">—</option>` + (state.boot.brands || []).map((brand) =>
-			`<option value="${esc(brand)}">${esc(brand)}</option>`).join("");
+			`<option value="${esc(group)}"></option>`).join("");
+		const brands = (state.boot.brands || []).map((brand) =>
+			`<option value="${esc(brand)}"></option>`).join("");
 		const uoms = (state.boot.uoms || ["Nos"]).map((uom) =>
 			`<option value="${esc(uom)}"${uom === "Nos" ? " selected" : ""}>${esc(uom)}</option>`)
 			.join("");
@@ -1944,9 +2025,13 @@ window.STOCK = (function () {
 			</div>
 			<div class="field-grid three">
 				<label class="field"><span>Item group</span>
-					<select id="w-group">${groups}</select></label>
+					<input id="w-group" list="w-group-list" autocomplete="off"
+					       placeholder="Type or pick the category">
+					<datalist id="w-group-list">${groups}</datalist></label>
 				<label class="field"><span>Brand</span>
-					<select id="w-brand">${brands}</select></label>
+					<input id="w-brand" list="w-brand-list" autocomplete="off"
+					       placeholder="Type or pick the make">
+					<datalist id="w-brand-list">${brands}</datalist></label>
 				<label class="field"><span>Unit</span>
 					<select id="w-uom">${uoms}</select></label>
 			</div>
@@ -1973,6 +2058,10 @@ window.STOCK = (function () {
 			async () => {
 				const name = $("w-name").value.trim();
 				if (!name) throw new Error("Give the item a name.");
+				// The box was a list that was never empty; typed into, it can be.
+				if (!$("w-group").value.trim()) {
+					throw new Error("Say which category this item belongs in.");
+				}
 				const qty = Number($("w-qty").value) || 0;
 				const cost = Number($("w-cost").value) || 0;
 				const sell = Number($("w-sell").value) || 0;
@@ -1984,8 +2073,8 @@ window.STOCK = (function () {
 					payload: {
 						item_name: name,
 						item_code: $("w-code").value.trim(),
-						item_group: $("w-group").value,
-						brand: $("w-brand").value,
+						item_group: $("w-group").value.trim(),
+						brand: $("w-brand").value.trim(),
 						uom: $("w-uom").value,
 						hsn_code: $("w-hsn").value.trim(),
 						selling_rate: sell,

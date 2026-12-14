@@ -21,7 +21,7 @@ from frappe.utils import cint, flt, formatdate, getdate, nowdate
 
 from a3_retail.api import require_permission
 from a3_retail.api.staff import _me
-from a3_retail.api.stock import WARRANTY_SHELVES
+from a3_retail.api.stock import WARRANTY_SHELVES, _may_see_valuation
 from a3_retail.utils import tax
 
 LOW_STOCK_FLOOR = 5
@@ -136,6 +136,10 @@ def bootstrap() -> dict:
 			# The item master is shared across branches, so only the roles holding
 			# Create on Item see the button at all.
 			"create_item": bool(frappe.has_permission("Item", "create")),
+			# What a line is worth is a manager's question, not a counter's:
+			# the View button is not offered to whoever `item_card` would
+			# refuse. Shown or not, the endpoint does its own check.
+			"see_costs": _may_see_valuation(),
 		},
 		"uoms": frappe.get_all("UOM", filters={"enabled": 1}, pluck="name",
 		                       order_by="name", limit_page_length=0),
@@ -1839,6 +1843,40 @@ def _retire_serials(serials: list[str], adjustment: str) -> list[str]:
 	return done
 
 
+def _resolve_master(doctype: str, value: str, refusal: str, **fields) -> str:
+	"""Match a brand or a category however it was typed, or add it.
+
+	Both boxes list what is already there and still take a typed answer, because
+	the make or the category of the thing in the rep's hand is routinely one the
+	catalogue has never carried, and filing a request for master data is not
+	something a counter can do with a carton on the floor.
+
+	However it was typed, an existing one is that one — the same reasoning as
+	`create_device_model`: without the case-insensitive match the catalogue
+	fills up with Vivo, VIVO and vivo, and the reports underneath them stop
+	adding up. Minting a genuinely new one needs Create on that doctype, and
+	whoever does not hold it is told to pick from the list in those words
+	rather than by a permission error naming a doctype.
+	"""
+	known = frappe.db.sql(
+		f"select name from `tab{doctype}` where lower(name) = lower(%s) limit 1", value)
+	if known:
+		return known[0][0]
+	if not frappe.has_permission(doctype, ptype="create"):
+		frappe.throw(refusal, title=_("Not on the list"))
+	doc = frappe.new_doc(doctype)
+	doc.update(fields)
+	doc.insert()
+	return doc.name
+
+
+def _item_group_root() -> str:
+	"""The tree's own root, which a new category hangs under."""
+	return frappe.db.get_value(
+		"Item Group", {"is_group": 1, "parent_item_group": ("in", ("", None))}, "name"
+	) or "All Item Groups"
+
+
 @frappe.whitelist()
 def create_item(payload) -> dict:
 	"""Add a new item to the catalogue, optionally with what is already on the shelf.
@@ -1859,8 +1897,16 @@ def create_item(payload) -> dict:
 		frappe.throw(_("Give the item a name."))
 
 	item_group = (data.get("item_group") or "").strip()
-	if not item_group or not frappe.db.exists("Item Group", item_group):
-		frappe.throw(_("Pick an item group that exists."))
+	if not item_group:
+		frappe.throw(_("Pick the category this item belongs in."))
+	item_group = _resolve_master(
+		"Item Group", item_group,
+		_("{0} is not one of our categories, and adding a new one is not yours to do. "
+		  "Pick the closest one from the list, or ask head office to add it.").format(item_group),
+		item_group_name=item_group,
+		parent_item_group=_item_group_root(),
+		is_group=0,
+	)
 
 	# india_compliance refuses to save a sales item without an HSN code, and its
 	# own message names a settings page a counter cannot open. Say it plainly and
@@ -1883,8 +1929,13 @@ def create_item(payload) -> dict:
 		)
 
 	brand = (data.get("brand") or "").strip()
-	if brand and not frappe.db.exists("Brand", brand):
-		brand = ""
+	if brand:
+		brand = _resolve_master(
+			"Brand", brand,
+			_("{0} is not a make we carry, and adding a new one is not yours to do. "
+			  "Pick the make from the list, or ask head office to add it.").format(brand),
+			brand=brand,
+		)
 
 	# The item, its price and its opening stock are one action to the person at
 	# the counter, so they succeed or fail together. Without this, a rejected
