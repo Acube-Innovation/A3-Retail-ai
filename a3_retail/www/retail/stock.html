@@ -215,6 +215,19 @@
 	</div>
 </div>
 
+{#- What one line is worth, read-only. Beside Edit rather than inside it: the
+    figures are looked at far more often than the item is corrected, and a
+    costing is not something to open a form to read. Offered to managers only,
+    which `bootstrap` decides and `item_card` enforces. -#}
+<div class="modal" id="card-modal" hidden>
+	<div class="modal-card modal-wide">
+		<h3 id="card-title">{{ _("Item") }}</h3>
+		<p class="modal-note" id="card-note"></p>
+		<div id="card-body"></div>
+		<div class="modal-actions"><button class="btn btn-quiet" data-close>{{ _("Close") }}</button></div>
+	</div>
+</div>
+
 <script>
 window.addEventListener("DOMContentLoaded", function () {
 	STOCK.start({ branch: {{ me.branch|tojson }} });

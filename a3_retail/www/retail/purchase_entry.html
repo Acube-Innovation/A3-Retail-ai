@@ -99,6 +99,11 @@
 							<th class="col-no">{{ _("No.") }}</th>
 							<th>{{ _("Item") }}</th>
 							<th class="col-qty">{{ _("Qty") }}</th>
+							{#- A scheme deal — buy 25, get 5 — comes in as 30 pieces
+							    on one line of the rep's bill, charged for 25. The free
+							    ones are counted here so the shelf is right and the
+							    amount is not. -#}
+							<th class="col-qty">{{ _("Free") }}</th>
 							<th class="col-rate">{{ _("Purchase rate") }}</th>
 							<th class="col-rate">{{ _("Selling price") }}</th>
 							<th class="col-imei">{{ _("IMEI") }}</th>
@@ -145,6 +150,34 @@
 					    after it, so the screen shows both and the GST between. -#}
 					<div class="bill-totals">
 						<div class="tr"><span>{{ _("Lines") }}</span><span id="p-lines">0</span></div>
+						<div class="tr"><span>{{ _("Subtotal") }}</span>
+							<span id="p-subtotal">₹0.00</span></div>
+						{#- The same two boxes as the sales counter: a rep quotes
+						    either "five percent off" or "take two hundred off", and
+						    nobody should have to convert one into the other. Typing
+						    in either fills the other. -#}
+						<div class="tr tr-discount">
+							<span>{{ _("Discount") }}</span>
+							<span class="disc-pair">
+								<input id="p-disc-pct" type="number" min="0" max="100" step="0.01"
+								       placeholder="0" aria-label="{{ _('Discount percent') }}">
+								<i class="disc-unit">%</i>
+								<input id="p-disc-amt" type="number" min="0" step="0.01"
+								       placeholder="0.00" aria-label="{{ _('Discount amount') }}">
+								<i class="disc-unit">₹</i>
+							</span>
+							<span id="p-disc-shown">- ₹0.00</span>
+						</div>
+						{#- Off the rate before tax, or off the total on the bill. A
+						    rep who knocks 200 off the all-in figure means the second:
+						    the bill has to drop by exactly 200. -#}
+						<div class="tr tr-discount-on">
+							<span>{{ _("Discount on") }}</span>
+							<select id="p-disc-on">
+								<option value="Net Total">{{ _("Net Total (before tax)") }}</option>
+								<option value="Grand Total">{{ _("Bill total") }}</option>
+							</select>
+						</div>
 						<div class="tr"><span>{{ _("Taxable Amount") }}</span>
 							<span id="p-taxable">₹0.00</span></div>
 						<div class="tr" id="p-gst-row">
@@ -383,23 +416,28 @@ window.addEventListener("DOMContentLoaded", function () {
 								<input id="ni-name" type="text" autocomplete="off"
 								       placeholder="{{ _('ex: REDMI 13C 4/128 MIDNIGHT BLACK') }}">
 							</div>
+							{#- The make and the category are picked rather than typed,
+							    so "Samsung" and "SAMSUNG" do not become two brands in
+							    the reports. Each keeps a box directly under its list
+							    for the one the catalogue has never carried — a weekly
+							    event with a new make, a rarer one with a new category.
+							    The server matches whatever is already there however it
+							    was typed, and only adds when nothing matches. -#}
 							<div class="field">
-								<label for="ni-group">{{ _("Category") }}</label>
+								<label for="ni-group">{{ _("Category") }} <span class="req">*</span></label>
 								<select id="ni-group"></select>
+								<input id="ni-group-new" type="text" maxlength="60" class="ni-or-new"
+								       placeholder="{{ _('…or type a new category') }}">
 							</div>
 						</div>
-						{#- The make, picked rather than typed, so "Samsung" and
-						    "SAMSUNG" do not become two brands in the reports. -#}
 						<div class="field-row">
 							<div class="field">
 								<label for="ni-brand">{{ _("Brand") }}</label>
 								<select id="ni-brand"></select>
+								<input id="ni-brand-new" type="text" maxlength="60" class="ni-or-new"
+								       placeholder="{{ _('…or type a new brand') }}">
 							</div>
-							<div class="field">
-								<label for="ni-brand-new">{{ _("…or a new one") }}</label>
-								<input id="ni-brand-new" type="text" maxlength="60"
-								       placeholder="{{ _('Only if it is not in the list') }}">
-							</div>
+							<div class="field"></div>
 						</div>
 						<div class="field-row">
 							<div class="field">

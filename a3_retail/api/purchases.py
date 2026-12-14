@@ -269,8 +269,12 @@ def recent(limit: int = 30, filters=None) -> dict:
 		f"""
 		select pi.name, pi.posting_date, pi.supplier, pi.bill_no, pi.grand_total,
 		       pi.outstanding_amount, pi.status, pi.docstatus,
+		       -- Free goods ride on a second row at no cost, which is a detail
+		       -- of how the bill posts and not a line anybody keyed. Counting
+		       -- it would tell the counter a 25-plus-5 bill has two lines
+		       -- while the screen it was keyed on shows one.
 		       (select count(*) from `tabPurchase Invoice Item` it
-		         where it.parent = pi.name) as line_count
+		         where it.parent = pi.name and ifnull(it.rate, 0) != 0) as line_count
 		from `tabPurchase Invoice` pi
 		where {" and ".join(where)}
 		order by pi.posting_date desc, pi.creation desc
@@ -330,7 +334,11 @@ def create(payload, draft: str | None = None) -> dict:
 	from a3_retail.api.stock_control import set_buying_rate, set_selling_rate
 
 	for row in doc.items:
-		set_buying_rate(row.item_code, flt(row.rate))
+		# Not the free row: what the shop last paid for the item is the charged
+		# rate, and writing a scheme's zero over it would open the next purchase
+		# of that item at nothing.
+		if flt(row.rate):
+			set_buying_rate(row.item_code, flt(row.rate))
 		if flt(priced.get(row.item_code)) > 0:
 			set_selling_rate(row.item_code, flt(priced[row.item_code]), employee.branch)
 
@@ -466,16 +474,55 @@ def _build(data: dict, employee, draft: str | None = None, complete: bool = True
 		if stock_account:
 			line.expense_account = stock_account
 		serials = [s for s in (row.get("serials") or []) if s]
-		if serials:
+		free_qty = flt(row.get("free_qty"))
+		# Scheme goods — buy 25, get 5 — come in as a second row for the same
+		# item at no cost. Two rows rather than 30 at a discounted rate because
+		# that is what the rep's bill says and what the input credit is claimed
+		# on: 25 charged and taxed, 5 free of cost. The shelf still gains all
+		# 30, and the weighted average over the bin spreads the 25 pieces' cost
+		# across them, which is what each piece actually landed at.
+		paid_serials = serials[: cint(flt(row["qty"]))] if free_qty else serials
+		if paid_serials:
 			line.use_serial_batch_fields = 1
-			line.serial_no = "\n".join(serials)
+			line.serial_no = "\n".join(paid_serials)
 		priced[code] = flt(row.get("selling_rate"))
+
+		if free_qty > 0:
+			free_line = doc.append("items", {
+				"item_code": code,
+				"qty": free_qty,
+				"rate": 0,
+				# A rate of nought on its own does not survive the save: ERPNext
+				# reads an empty rate as "not priced yet" and fills it back in
+				# from the buying list, which put the free five on the bill at
+				# full price. Carried as a hundred percent off the list rate it
+				# is a figure the document computes rather than one it replaces
+				# — the same way ERPNext models a free item on a sales order.
+				"discount_percentage": 100,
+				"warehouse": warehouse,
+				# The free pieces are worth nothing on this document by design,
+				# so say so rather than letting ERPNext refuse a zero valuation.
+				"allow_zero_valuation_rate": 1,
+			})
+			if cost_center:
+				free_line.cost_center = cost_center
+			if stock_account:
+				free_line.expense_account = stock_account
+			# The numbers in the order they were scanned: the charged pieces
+			# first, the rest onto the free row. Which handset is "the free one"
+			# is nobody's question — same model, same warehouse — but every
+			# number must sit on exactly one row or the count will not balance.
+			rest = serials[cint(flt(row["qty"])):]
+			if rest:
+				free_line.use_serial_batch_fields = 1
+				free_line.serial_no = "\n".join(rest)
 
 	if cost_center and doc.meta.has_field("cost_center"):
 		doc.cost_center = cost_center
 	if data.get("notes"):
 		doc.remarks = str(data["notes"])[:500]
 
+	_apply_discount(doc, data)
 	_apply_tax(doc, employee)
 
 	# After the taxes, not before: get_taxes_and_charges copies the template's
@@ -522,7 +569,7 @@ def save_draft(payload, draft: str | None = None) -> dict:
 	return {
 		"draft": doc.name,
 		"supplier": frappe.db.get_value("Supplier", doc.supplier, "supplier_name"),
-		"lines": len(doc.items),
+		"lines": len([row for row in doc.items if flt(row.rate)]),
 		"grand_total": flt(doc.grand_total),
 	}
 
@@ -541,7 +588,8 @@ def drafts(limit: int = 20) -> list[dict]:
 		"""
 		select pi.name, pi.supplier, pi.bill_no, pi.posting_date, pi.grand_total,
 		       pi.modified, (select count(*) from `tabPurchase Invoice Item` it
-		                      where it.parent = pi.name) as line_count
+		                      where it.parent = pi.name
+		                        and ifnull(it.rate, 0) != 0) as line_count
 		from `tabPurchase Invoice` pi
 		where pi.docstatus = 0 and ifnull(pi.is_return, 0) = 0
 		  and exists (select 1 from `tabPurchase Invoice Item` it
@@ -567,8 +615,18 @@ def load_draft(name: str) -> dict:
 
 	doc = _draft_doc(name, employee)
 	items = []
+	by_code: dict[str, dict] = {}
 	for line in doc.items:
 		serials = [s.strip() for s in (line.serial_no or "").splitlines() if s.strip()]
+		# The free row `_build` split out, folded back into the line it came
+		# from: the screen holds one line per item with the free count beside
+		# the charged one, so a held bill has to be picked up the way it was
+		# keyed, not as two rows for the same item.
+		paid = by_code.get(line.item_code)
+		if paid and not flt(line.rate):
+			paid["free_qty"] = flt(paid.get("free_qty")) + flt(line.qty)
+			paid["serials"] = (paid.get("serials") or []) + serials
+			continue
 		items.append({
 			"item_code": line.item_code,
 			"item_name": line.item_name,
@@ -584,7 +642,10 @@ def load_draft(name: str) -> dict:
 			"gst_rate": flt(tax.item_rate(line.item_code)),
 			"barcode": frappe.db.get_value("Item Barcode", {"parent": line.item_code},
 			                               "barcode", order_by="idx asc") or "",
+			"free_qty": 0,
 		})
+		if flt(line.rate):
+			by_code[line.item_code] = items[-1]
 
 	supplier = frappe.db.get_value("Supplier", doc.supplier,
 	                               ["supplier_name", "gstin"], as_dict=True) or {}
@@ -603,6 +664,10 @@ def load_draft(name: str) -> dict:
 		"notes": doc.remarks or "",
 		# So a bill put aside as reverse charge is picked up as one.
 		"reverse_charge": cint(doc.get("is_reverse_charge")),
+		# And the discount the rep gave, the same way round it was entered.
+		"discount_on": doc.apply_discount_on or "Net Total",
+		"discount_percent": flt(doc.additional_discount_percentage),
+		"discount_amount": flt(doc.discount_amount),
 		"items": items,
 	}
 
@@ -658,6 +723,42 @@ def _stock_account(company: str, warehouse: str) -> str | None:
 		return None
 	return frappe.db.get_value("Warehouse", warehouse, "account") \
 		or frappe.get_cached_value("Company", company, "default_inventory_account")
+
+
+def _apply_discount(doc, data: dict) -> None:
+	"""A discount the rep gave on the whole bill.
+
+	The same two fields as the sales counter, and the same reasoning: a trade
+	discount on a distributor's bill is normally struck off the rate before tax,
+	so the input GST is claimed on what is actually paid for the goods — that is
+	what Net Total means here, and why it is this screen's default rather than
+	the Grand Total the sales side opens on. A rep who knocks a round sum off
+	the bill total means the other one, and the bill then falls by exactly that.
+
+	Only one of the two is ever sent; the screen says which box was typed in, so
+	a percentage stays a percentage on the document instead of being frozen into
+	whatever rupees it happened to come to.
+	"""
+	discount_on = str(data.get("discount_on") or "Net Total")
+	if discount_on not in ("Net Total", "Grand Total"):
+		frappe.throw(
+			_("Choose whether the discount comes off the bill total or the amount before tax."),
+			title=_("Discount"),
+		)
+
+	percent = flt(data.get("discount_percent"))
+	amount = flt(data.get("discount_amount"))
+	if percent < 0 or amount < 0:
+		frappe.throw(_("A discount cannot be less than nothing."), title=_("Discount"))
+	if percent > 100:
+		frappe.throw(_("A discount cannot be more than the whole bill."), title=_("Discount"))
+
+	if percent:
+		doc.apply_discount_on = discount_on
+		doc.additional_discount_percentage = percent
+	elif amount:
+		doc.apply_discount_on = discount_on
+		doc.discount_amount = amount
 
 
 def _apply_tax(doc, employee) -> None:
@@ -736,7 +837,20 @@ def _stamp_serials(invoice, priced: dict) -> None:
 	each intake differently, so the figures belong on the piece. Without them the
 	counter picking an IMEI is choosing blind between stock that is not worth the
 	same money.
+
+	What a piece cost is taken across the item's rows on this bill rather than
+	off its own row, because a scheme — 25 charged, 5 free — is two rows for the
+	same handset and the free row's rate is nought. Stamped from the row, those
+	five would read as costing nothing and the counter would price them as if
+	they could be given away; spread, every one of the thirty carries the figure
+	the bill actually landed them at.
 	"""
+	landed: dict[str, list[float]] = {}
+	for row in invoice.items:
+		seen = landed.setdefault(row.item_code, [0.0, 0.0])
+		seen[0] += flt(row.qty) * flt(row.rate)
+		seen[1] += flt(row.qty)
+
 	for row in invoice.items:
 		serials = [s.strip() for s in (row.serial_no or "").splitlines() if s.strip()]
 		if not serials:
@@ -746,8 +860,9 @@ def _stamp_serials(invoice, priced: dict) -> None:
 		# migration, and a purchase that will not save because a field has not
 		# been added yet is a worse outcome than one recorded without the
 		# per-piece figures — the stock still comes in either way.
+		cost = landed.get(row.item_code) or [0.0, 0.0]
 		wanted = {
-			"a3_purchase_cost": flt(row.rate),
+			"a3_purchase_cost": (cost[0] / cost[1]) if cost[1] else flt(row.rate),
 			"a3_selling_price": selling,
 			"a3_received_on": invoice.posting_date,
 		}

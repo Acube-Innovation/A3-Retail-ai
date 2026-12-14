@@ -175,6 +175,76 @@ def item_details(item_code: str) -> dict:
 	}
 
 
+@frappe.whitelist()
+def item_card(item_code: str) -> dict:
+	"""The money behind one item: what it cost, what it is worth, where it sits.
+
+	The stock list answers "how many" for everybody. This answers "what is it
+	worth", which is a different question with a different audience — a counter
+	needs to know the shelf has four, and has no business knowing the margin on
+	them in front of a customer. `_may_see_valuation` is the same gate the
+	availability matrix uses for its `stock_value` column, so the two cannot
+	drift apart and start disagreeing about who may see a cost.
+
+	Everything here is read from what already owns it — the item, its two price
+	lists and `tabBin` — so nothing on this screen can be out of step with the
+	ledger it is quoting.
+	"""
+	_me()
+	require_permission("Item", "read")
+	if not _may_see_valuation():
+		frappe.throw(
+			_("Costs and stock values are for managers. You can see how many are "
+			  "on the shelf, and request a transfer, without them."),
+			frappe.PermissionError,
+		)
+
+	doc = frappe.get_doc("Item", item_code)
+	rows = availability_matrix(item_code)
+
+	# The valuation the ledger actually holds, which is what the stock is worth
+	# today, against the last rate paid, which is what the next one will cost.
+	# They differ whenever the price moved, and a manager wants both.
+	value = flt(frappe.db.sql(
+		"select ifnull(sum(stock_value), 0) from `tabBin` where item_code = %s",
+		item_code)[0][0])
+	held = on_hand(item_code)
+
+	return {
+		"item_code": doc.name,
+		"item_name": doc.item_name,
+		"item_group": doc.item_group,
+		"brand": doc.get("brand"),
+		"stock_uom": doc.stock_uom,
+		"gst_hsn_code": doc.get("gst_hsn_code"),
+		"has_serial_no": cint(doc.get("has_serial_no")),
+		"disabled": cint(doc.disabled),
+		"selling_rate": _price(item_code, selling=1),
+		"purchase_rate": _price(item_code, selling=0),
+		"last_purchase_rate": flt(doc.get("last_purchase_rate")),
+		"on_hand": held,
+		"stock_value": value,
+		# What one piece is carried at on average — the figure a margin is
+		# measured against, and not the same as the last rate paid once the
+		# shelf holds stock bought at more than one price.
+		"valuation_rate": (value / held) if held else 0.0,
+		"reorder_level": flt(_reorder_level(item_code)),
+		"branches": rows,
+	}
+
+
+def _price(item_code: str, selling: int) -> float:
+	"""What the item is listed at on one side of the shop."""
+	return flt(frappe.db.get_value(
+		"Item Price", {"item_code": item_code, "selling": selling},
+		"price_list_rate", order_by="modified desc"))
+
+
+def _reorder_level(item_code: str) -> float:
+	return flt(frappe.db.get_value(
+		"Item Reorder", {"parent": item_code}, "warehouse_reorder_level"))
+
+
 def on_hand(item_code: str) -> float:
 	"""Everything this item holds, across every branch's shelves."""
 	return flt(frappe.db.sql(

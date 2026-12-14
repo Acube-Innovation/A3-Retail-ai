@@ -127,6 +127,16 @@ PERMISSION_MATRIX: dict[str, dict[str, str]] = {
 		"Accounts Manager": "R",
 		"Auditor": "R",
 	},
+	# A category typed into the New Item box that the catalogue has never
+	# carried. Narrower than Brand on purpose: a make is a fact about the thing
+	# in the rep's hand, but a category is how the whole chain's reporting is
+	# cut, so only the two roles that answer for that may add one. Every other
+	# role reads the list and picks from it — `create_item` says so in those
+	# words rather than refusing with a permission error.
+	"Item Group": {
+		"A3 Retail Admin": "CRU",
+		"Branch Manager": "CR",
+	},
 	"Brand": {
 		"A3 Retail Admin": "CRUD",
 		"Branch Manager": "CR",

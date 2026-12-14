@@ -51,6 +51,8 @@
 		splits: [],
 		modes: [],
 		payable: 0,
+		// Which discount box was typed in last; the other one follows it.
+		discountBy: "amt",
 	};
 	let supplierTimer = null;
 	let pickTimer = null;
@@ -322,6 +324,8 @@
 			item_name: item.item_name,
 			barcode: item.barcode || "",
 			qty: qty,
+			// Pieces the supplier threw in: on the shelf, not on the amount.
+			free: 0,
 			rate: item.purchase_price || 0,
 			sell: 0,
 			sell_hint: item.sales_price || 0,
@@ -343,6 +347,8 @@
 					l.barcode ? `<small>${esc(l.barcode)}</small>` : ""}</td>
 				<td><input class="qty" data-i="${i}" inputmode="numeric"
 				           value="${l.qty || ""}"></td>
+				<td><input class="free" data-i="${i}" inputmode="numeric"
+				           placeholder="0" value="${l.free || ""}"></td>
 				<td><input class="rate" data-i="${i}" inputmode="decimal"
 				           placeholder="0.00" value="${l.rate || ""}"></td>
 				<td><input class="sell" data-i="${i}" inputmode="decimal"
@@ -350,8 +356,8 @@
 				           value="${l.sell || ""}"></td>
 				<td>${l.has_serial
 					? `<button class="btn imei ${
-						l.qty && l.serials.length === l.qty ? "is-done" : "is-todo"}" data-i="${i}"
-						>${l.serials.length}/${l.qty || 0}</button>`
+						pieces(l) && l.serials.length === pieces(l) ? "is-done" : "is-todo"
+						}" data-i="${i}">${l.serials.length}/${pieces(l)}</button>`
 					: '<span class="muted">—</span>'}</td>
 				<td class="cell-amt">${money(l.qty * l.rate)}</td>
 				<td><button class="drop" data-i="${i}" aria-label="Remove">×</button></td>
@@ -368,13 +374,13 @@
 			refreshTotals(i);
 			// The IMEI button shows how many of the quantity are accounted for, so
 			// it has to follow the number being typed — without redrawing the row.
-			const button = body.querySelector(`tr[data-row="${i}"] .imei`);
-			if (button) {
-				button.textContent = `${line.serials.length}/${line.qty || 0}`;
-				const done = !!line.qty && line.serials.length === line.qty;
-				button.classList.toggle("is-done", done);
-				button.classList.toggle("is-todo", !done);
-			}
+			paintImeiButton(i);
+		}));
+		// Free pieces change the shelf and the IMEI count, never the amount.
+		body.querySelectorAll(".free").forEach((n) => n.addEventListener("input", () => {
+			const i = Number(n.dataset.i);
+			state.lines[i].free = num(n.value);
+			paintImeiButton(i);
 		}));
 		body.querySelectorAll(".rate").forEach((n) => n.addEventListener("input", () => {
 			const i = Number(n.dataset.i);
@@ -396,6 +402,19 @@
 		refreshTotals();
 	}
 
+	/** The IMEI tally on one row, rewritten without redrawing the row — the
+	 *  quantity or the free count is being typed into. */
+	function paintImeiButton(index) {
+		const line = state.lines[index];
+		const button = $("lines").querySelector(`tr[data-row="${index}"] .imei`);
+		if (!line || !button) return;
+		const want = pieces(line);
+		button.textContent = `${line.serials.length}/${want}`;
+		const done = !!want && line.serials.length === want;
+		button.classList.toggle("is-done", done);
+		button.classList.toggle("is-todo", !done);
+	}
+
 	/** The amount on one row, and the figures in the footer. Nothing is replaced
 	 *  that somebody might be typing into. */
 	function refreshTotals(index) {
@@ -405,7 +424,7 @@
 			const cell = body.querySelector(`tr[data-row="${index}"] .cell-amt`);
 			if (cell) cell.textContent = money(line.qty * line.rate);
 		}
-		const taxable = total();
+		const subtotal = total();
 		const reverseCharge = !!($("p-rcm") && $("p-rcm").checked);
 
 		// The bill is taxed at the highest rate its lines carry, which is what
@@ -417,12 +436,28 @@
 		// reverse charge in the first place.
 		const rate = (state.supplierRegistered === false && !reverseCharge) ? 0
 			: state.lines.reduce((top, l) => Math.max(top, Number(l.gst_rate) || 0), 0);
+
+		// A trade discount off the rate before tax is the usual distributor
+		// deal, so the GST is worked out on what is left. Off the bill total it
+		// comes off last instead, after the tax — which is what a rep means by
+		// "take two hundred off", and the bill then drops by exactly that.
+		const onGrand = $("p-disc-on") && $("p-disc-on").value === "Grand Total";
+		const base = onGrand ? subtotal * (1 + rate / 100) : subtotal;
+		const discount = Math.min(discountAmount(base), base);
+		mirrorDiscount(base);
+
+		const taxable = onGrand ? subtotal : subtotal - discount;
 		const gst = taxable * rate / 100;
 		// What the supplier is actually owed. Getting this wrong is not a
 		// cosmetic matter: it is the figure the counter pays against.
-		const payable = reverseCharge ? taxable : taxable + gst;
+		const payable = reverseCharge
+			? taxable - (onGrand ? discount : 0)
+			: taxable + gst - (onGrand ? discount : 0);
 
 		$("p-lines").textContent = state.lines.length;
+		$("p-subtotal").textContent = money(subtotal);
+		$("p-disc-shown").textContent = "- " + money(discount);
+		state.discount = Math.round(discount * 100) / 100;
 		$("p-taxable").textContent = money(taxable);
 		$("p-gst-rate").textContent = rate || 0;
 		$("p-gst").textContent = money(gst);
@@ -442,8 +477,34 @@
 		}
 	}
 
+	/** What the discount comes to in rupees, from whichever box was typed in. */
+	function discountAmount(base) {
+		if (state.discountBy === "pct") {
+			const pct = Math.min(num($("p-disc-pct").value), 100);
+			return base * pct / 100;
+		}
+		return num($("p-disc-amt").value);
+	}
+
+	/** Whichever box was not typed in shows what the other one comes to, so the
+	 *  deal reads the same way it was struck however it was keyed. */
+	function mirrorDiscount(base) {
+		if (state.discountBy === "pct") {
+			const pct = Math.min(num($("p-disc-pct").value), 100);
+			$("p-disc-amt").value = pct ? (base * pct / 100).toFixed(2) : "";
+		} else {
+			const amt = num($("p-disc-amt").value);
+			$("p-disc-pct").value = amt && base ? (amt / base * 100).toFixed(2) : "";
+		}
+	}
+
 	/** What the goods cost before tax — the figure the rep quotes per piece. */
 	const total = () => state.lines.reduce((sum, l) => sum + l.qty * l.rate, 0);
+
+	/** Pieces on the shelf from one line — what is charged for plus what was
+	 *  thrown in. Every IMEI count works off this, not off the charged
+	 *  quantity: a free handset still arrives with a number on the box. */
+	const pieces = (l) => (Number(l.qty) || 0) + (Number(l.free) || 0);
 
 	// ===================================================== Add Serial Numbers
 	/* These handsets are new to the shop, so nothing is picked from a list —
@@ -455,7 +516,7 @@
 		const line = state.lines[index];
 		state.imei.rows = line.serials.map((sn) => ({ sn }));
 		$("imei-item").value = line.item_name;
-		$("imei-qty").value = line.qty || "";
+		$("imei-qty").value = pieces(line) || "";
 		$("imei-scan").value = "";
 		flashImei("");
 		openModal("imei-modal");
@@ -568,7 +629,11 @@
 		if (!line) return closeModal("imei-modal");
 		const found = serialsNow();
 		line.serials = found;
-		line.qty = found.length || num($("imei-qty").value);
+		// The numbers are the handsets, so the count follows them — but the free
+		// ones among them were agreed with the rep and are not re-derived here:
+		// scanning 30 on a 25-plus-5 deal means 25 charged, not 30.
+		const arrived = found.length || num($("imei-qty").value);
+		line.qty = Math.max(arrived - (Number(line.free) || 0), 0);
 		closeModal("imei-modal");
 		paintLines();
 	}
@@ -631,7 +696,7 @@
 	function openNewItem(name) {
 		["ni-name", "ni-cost", "ni-price", "ni-open", "ni-code", "ni-hsn",
 		 "ni-desc", "ni-reorder", "ni-cost2", "ni-price2", "ni-open2",
-		 "ni-brand-new"].forEach((id) => {
+		 "ni-brand-new", "ni-group-new"].forEach((id) => {
 			$(id).value = "";
 		});
 		$("ni-serial").checked = false;
@@ -674,10 +739,13 @@
 			$("ni-note").textContent = "Give the item a name.";
 			return;
 		}
-		if (!$("ni-group").value) {
+		// Either box will do — the list, or the one typed in beside it.
+		const group = $("ni-group-new").value.trim() || $("ni-group").value;
+		if (!group) {
 			showPane("basic");
 			$("ni-group").focus();
-			$("ni-note").textContent = "Choose the category it belongs in.";
+			$("ni-note").textContent =
+				"Choose the category it belongs in, or type a new one beside it.";
 			return;
 		}
 		const service = document.querySelector(
@@ -699,7 +767,7 @@
 			const made = await A3.call("a3_retail.api.stock_control.create_item", {
 				payload: {
 					item_name: name,
-					item_group: $("ni-group").value,
+					item_group: group,
 					// A name typed into the free box wins: it is only filled in
 					// when the list did not have the make.
 					brand: $("ni-brand-new").value.trim() || $("ni-brand").value,
@@ -867,8 +935,14 @@
 					.filter((line) => (Number(line.amount) || 0) > 0)
 					.map((line) => ({ mode_of_payment: line.mode, amount: Number(line.amount) }))
 				: null,
+			// Both boxes go up. The server reads the one the screen says was
+			// typed in, so a percentage stays a percentage on the document.
+			discount_on: $("p-disc-on").value,
+			discount_percent: state.discountBy === "pct" ? num($("p-disc-pct").value) : 0,
+			discount_amount: state.discountBy === "amt" ? num($("p-disc-amt").value) : 0,
 			items: state.lines.map((l) => ({
 				item_code: l.item_code, qty: l.qty, rate: l.rate,
+				free_qty: l.free || 0,
 				selling_rate: l.sell || 0,
 				serials: l.has_serial ? l.serials : [],
 			})),
@@ -963,6 +1037,7 @@
 			// without the GST rate the footer showed the bill before tax.
 			state.lines = held.items.map((i) => ({
 				item_code: i.item_code, item_name: i.item_name, qty: i.qty,
+				free: i.free_qty || 0,
 				barcode: i.barcode || "",
 				rate: i.rate, sell: i.sell || 0, sell_hint: i.sell || 0, uom: i.uom,
 				gst_rate: i.gst_rate == null ? 18 : Number(i.gst_rate),
@@ -972,6 +1047,12 @@
 			             held.registered === false ? false : null);
 			$("bill-no").value = held.bill_no || "";
 			if ($("p-rcm")) $("p-rcm").checked = !!held.reverse_charge;
+			// The discount the way round it was struck, so picking the bill up
+			// does not quietly turn a percentage into the rupees it came to.
+			$("p-disc-on").value = held.discount_on || "Net Total";
+			state.discountBy = held.discount_percent ? "pct" : "amt";
+			$("p-disc-pct").value = held.discount_percent || "";
+			$("p-disc-amt").value = held.discount_amount || "";
 			if (held.date) setDate(held.date);
 			$("p-notes").value = held.notes || "";
 			paintLines();
@@ -1007,11 +1088,23 @@
 			return note("Put the number from the distributor's own bill in"
 				+ " — the input GST is claimed against it.", "error");
 		}
+		// shortcut: a line that is nothing but free goods — a plain sample, with
+		// none charged for — is refused rather than posted, because the bill it
+		// would make has no charged line to hang the free one on. Give it a
+		// quantity of its own line when a supplier starts sending samples.
+		const freeOnly = state.lines.find((l) => l.qty <= 0 && l.free > 0);
+		if (freeOnly) return note(
+			`${freeOnly.item_name} is all free goods. Put the number that is being `
+			+ "charged for in the Qty box — a bill cannot be only free items.", "error");
 		if (state.lines.some((l) => l.qty <= 0)) return note("Every line needs a quantity.", "error");
-		const short = state.lines.find((l) => l.has_serial && l.serials.length !== l.qty);
+		// Free handsets arrive with numbers on their boxes too, so the count is
+		// against everything the line brings in, not only what is charged for.
+		const short = state.lines.find((l) => l.has_serial && l.serials.length !== pieces(l));
 		if (short) return note(
 			`${short.item_name}: ${short.serials.length} IMEI number`
-			+ `${short.serials.length === 1 ? "" : "s"} for a quantity of ${short.qty}.`
+			+ `${short.serials.length === 1 ? "" : "s"} for ${pieces(short)} handset`
+			+ `${pieces(short) === 1 ? "" : "s"}`
+			+ `${short.free ? ` (${short.qty} charged, ${short.free} free)` : ""}.`
 			+ " Every handset needs its own number.", "error");
 		const dup = state.lines.find((l, i) => l.serials.some((imei) =>
 			state.lines.some((o, j) => j !== i && o.serials.includes(imei))));
@@ -1062,6 +1155,19 @@
 			// Reverse charge changes what the supplier is owed, so the footer
 			// has to be redrawn the moment it is ticked.
 			if ($("p-rcm")) $("p-rcm").addEventListener("change", () => refreshTotals());
+
+			// Whichever box is typed in leads; the other follows it. Without
+			// this the mirror would fight the typing — refreshTotals rewrites
+			// the one that is not being used.
+			$("p-disc-pct").addEventListener("input", () => {
+				state.discountBy = "pct";
+				refreshTotals();
+			});
+			$("p-disc-amt").addEventListener("input", () => {
+				state.discountBy = "amt";
+				refreshTotals();
+			});
+			$("p-disc-on").addEventListener("change", () => refreshTotals());
 
 			const groups = stock.item_groups || [];
 			// No default: whatever sorts first is not where this item belongs,
