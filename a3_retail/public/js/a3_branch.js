@@ -377,8 +377,32 @@ window.A3 = (function () {
 					if (cell.hasAttribute("data-label") || cell.colSpan > 1) return;
 					if (heads[index]) cell.setAttribute("data-label", heads[index]);
 				});
+				markCardCorner(row);
 			});
 		});
+	}
+
+	/* The two things a phone card shows on the right: what it comes to, and
+	 * where it stands. Picked off the row rather than listed per screen —
+	 * the money column by its heading, the status by the pill that is already
+	 * in it. A listing with neither is left as plain labelled lines. */
+	// What the row comes to, in the words the screens already use for it. The
+	// bill's own total first: a counter reading a list wants the figure on the
+	// paper. Only a listing with no total at all is shown what is left owed.
+	const TOTAL_HEAD = /^(grand total|total|total amount|net total|net|amount|value|bill amount)$/;
+	const OWED_HEAD = /^(balance|owed|outstanding|due|to collect|to pay)$/;
+
+	function markCardCorner(row) {
+		const pill = row.querySelector("td > .pill");
+		if (pill) pill.parentElement.classList.add("c-status");
+		let total = null;
+		let owed = null;
+		[...row.children].forEach((cell) => {
+			const head = (cell.getAttribute("data-label") || "").trim().toLowerCase();
+			if (!total && TOTAL_HEAD.test(head)) total = cell;
+			if (!owed && OWED_HEAD.test(head)) owed = cell;
+		});
+		if (total || owed) (total || owed).classList.add("c-amount");
 	}
 
 	function watchTables() {

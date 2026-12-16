@@ -103,8 +103,26 @@ class TestStockReads(FrappeTestCase):
 		if not rows:
 			self.skipTest("no stock in this branch")
 		for key in ("item_code", "item_name", "warehouse", "available", "reserved_qty",
-		            "incoming", "reorder_level", "status", "branches", "has_serial"):
+		            "incoming", "reorder_level", "status", "branches", "has_serial",
+		            "selling_rate", "purchase_rate", "stock_uom"):
 			self.assertIn(key, rows[0], key)
+
+	def test_the_list_quotes_both_prices_and_keeps_the_cost_from_a_counter(self):
+		"""What it sells for is everybody's; what it cost is a manager's."""
+		rows = stock.live_stock({}, page_size=5)["rows"]
+		if not rows:
+			self.skipTest("no stock in this branch")
+		costs = stock.bootstrap()["can"]["see_costs"]
+		for row in rows:
+			listed = flt(frappe.db.get_value(
+				"Item Price", {"item_code": row["item_code"], "selling": 1},
+				"price_list_rate", order_by="modified desc"))
+			self.assertAlmostEqual(flt(row["selling_rate"]), listed, places=2,
+			                       msg=row["item_code"])
+			if costs:
+				self.assertIsNotNone(row["purchase_rate"], row["item_code"])
+			else:
+				self.assertIsNone(row["purchase_rate"], row["item_code"])
 
 	def test_available_is_what_is_on_the_shelf_less_what_is_spoken_for(self):
 		for row in stock.live_stock({}, page_size=20)["rows"]:

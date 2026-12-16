@@ -175,6 +175,9 @@ window.STOCK = (function () {
 
 		// Faulty stock is not for sale, reserving, ordering or reordering, so the
 		// four quantities give way to the one that matters: how many came back.
+		// What it cost is a manager's column; the server sends no figure to a
+		// counter, so the column is not drawn for one either.
+		const costs = !!(state.boot.can || {}).see_costs;
 		const amounts = warranty
 			? '<th class="num">Warranty Return</th>'
 			: `<th class="num">Available</th><th class="num">Reserved</th>
@@ -182,24 +185,30 @@ window.STOCK = (function () {
 		$("stock-wrap").innerHTML = `<table class="bill-table stk-table">
 			<thead><tr>
 				<th>Item</th><th>SKU</th><th>Group</th><th>Brand</th><th>Warehouse</th>
-				${amounts}<th>Status</th><th>Network</th><th>Actions</th>
+				${amounts}<th class="num">Sale Price</th>${costs
+					? '<th class="num">Purchase Price</th>' : ""}
+				<th>Status</th><th>Network</th><th>Actions</th>
 			</tr></thead>
 			<tbody>${data.rows.map((row, index) => `
 				<tr>
-					<td><b>${esc(row.item_name)}</b>${row.has_serial
+					<td class="c-name"><b>${esc(row.item_name)}</b>${row.has_serial
 						? '<small>Serialised — moves by IMEI</small>' : ""}</td>
-					<td class="nowrap">${esc(row.item_code)}</td>
-					<td>${esc(row.item_group || "—")}</td>
-					<td>${esc(row.brand || "—")}</td>
-					<td class="nowrap">${esc(row.warehouse)}</td>
+					<td class="nowrap c-min">${esc(row.item_code)}</td>
+					<td class="c-min">${esc(row.item_group || "—")}</td>
+					<td class="c-min">${esc(row.brand || "—")}</td>
+					<td class="nowrap c-min">${esc(row.warehouse)}</td>
 					${warranty
-						? `<td class="num strong">${qty(row.warranty_return)}</td>`
-						: `<td class="num strong">${qty(row.available)}</td>
-							<td class="num">${qty(row.reserved_qty)}</td>
-							<td class="num">${qty(row.incoming)}</td>
-							<td class="num">${qty(row.reorder_level)}</td>`}
-					<td><span class="pill ${tone(row.status)}">${esc(row.status)}</span></td>
-					<td><button class="linkish" data-network="${index}">${
+						? `<td class="num strong c-qty">${qty(row.warranty_return)}
+							<small class="uom">${esc(row.stock_uom || "")}</small></td>`
+						: `<td class="num strong c-qty">${qty(row.available)}
+							<small class="uom">${esc(row.stock_uom || "")}</small></td>
+							<td class="num c-min">${qty(row.reserved_qty)}</td>
+							<td class="num c-min">${qty(row.incoming)}</td>
+							<td class="num c-min">${qty(row.reorder_level)}</td>`}
+					<td class="num c-sell">${money(row.selling_rate)}</td>
+					${costs ? `<td class="num c-cost">${money(row.purchase_rate)}</td>` : ""}
+					<td class="c-status"><span class="pill ${tone(row.status)}">${esc(row.status)}</span></td>
+					<td class="c-min"><button class="linkish" data-network="${index}">${
 						row.branches ? row.branches + " branches" : "Only here"}</button></td>
 					<td class="bill-actions">
 						${warranty ? ""
