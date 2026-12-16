@@ -166,6 +166,17 @@ class TestPermissionMatrix(FrappeTestCase):
 		self.assertIn("C", PERMISSION_MATRIX["Stock Entry"]["Sales Executive"])
 		self.assertIn("S", PERMISSION_MATRIX["Stock Entry"]["Sales Executive"])
 
+	def test_whoever_can_add_an_item_can_add_its_category_and_make(self):
+		"""The New Item form takes a typed category and a typed make, and the
+		save resolves both. A role with Create on Item but not on these fills
+		the whole form in and is refused at the save, with nothing it can do
+		about it but ask head office."""
+		adders = [role for role, flags in PERMISSION_MATRIX["Item"].items() if "C" in flags]
+		for master in ("Item Group", "Brand"):
+			for role in adders:
+				self.assertIn("C", PERMISSION_MATRIX[master].get(role, ""),
+				              f"{role} can add an item but not a {master}")
+
 	def test_the_stock_screen_only_offers_what_the_matrix_allows(self):
 		"""Every button on the stock workspace is gated on a capability that
 		`bootstrap()` reports, and each of those has to mean a real permission —

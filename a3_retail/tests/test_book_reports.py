@@ -6,6 +6,7 @@ import os
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import flt
 
 from a3_retail.utils import book_reports
 
@@ -113,7 +114,8 @@ class TestTheOwnersDashboard(FrappeTestCase):
 		from a3_retail.api import dashboard
 
 		data = dashboard.business_overview()
-		for key in ("to_collect", "to_pay", "cash_and_bank", "latest", "sales"):
+		for key in ("to_collect", "to_pay", "cash_and_bank", "stock_value",
+		            "week_sales", "branch", "latest", "sales"):
 			self.assertIn(key, data)
 		self.assertEqual(len(data["sales"]["points"]), 7)
 		self.assertLessEqual(len(data["latest"]), 5)
@@ -124,13 +126,33 @@ class TestTheOwnersDashboard(FrappeTestCase):
 		self.assertEqual(len(dashboard.sales_series("Weekly")["points"]), 8)
 
 	def test_the_figures_are_the_reports_own(self):
+		"""The card and the report behind it are one branch's, and the same
+		branch's — the overview is read at a counter, not across the chain."""
 		from a3_retail.api import dashboard
 
-		cards = {card["label"]: card["value"] for card in
-		         book_reports.execute_for("Party Wise Outstanding", {})[4]}
 		data = dashboard.business_overview()
+		cards = {card["label"]: card["value"] for card in
+		         book_reports.execute_for("Party Wise Outstanding",
+		                                  {"branch": data["branch"]})[4]}
 		self.assertAlmostEqual(data["to_collect"], cards["To Collect"], places=2)
 		self.assertAlmostEqual(data["to_pay"], cards["To Pay"], places=2)
+
+	def test_each_branch_is_counted_on_its_own(self):
+		"""Nothing on the screen may quietly add the other six branches in:
+		every figure comes from the branch in the topbar."""
+		from a3_retail.api import dashboard
+
+		branches = frappe.get_all("Branch", pluck="name", limit=2)
+		if len(branches) < 2:
+			self.skipTest("one branch on this site")
+		first = dashboard.business_overview(branch=branches[0])
+		second = dashboard.business_overview(branch=branches[1])
+		self.assertEqual(first["branch"], branches[0])
+		self.assertEqual(second["branch"], branches[1])
+		whole = flt(frappe.db.sql(
+			"select ifnull(sum(stock_value), 0) from `tabBin`")[0][0])
+		for data in (first, second):
+			self.assertLessEqual(flt(data["stock_value"]), whole + 0.01)
 
 	def test_a_counter_does_not_get_it(self):
 		from unittest import mock
@@ -142,8 +164,11 @@ class TestTheOwnersDashboard(FrappeTestCase):
 
 	def test_the_page_lays_it_out_in_mybillbook_s_order(self):
 		markup = _source("www", "retail", "dashboard.html")
+		# The six cards in the order the shop reads them on its phone, then
+		# the transactions and the chart, as myBillBook had them.
 		order = [markup.index(text) for text in (
-			"Business Overview", "To Collect", "To Pay", "Total Cash + Bank Balance",
+			"Business Overview", "To Collect", "To Pay", "Stock Value",
+			"This week's sale", "Cash &amp; Bank", "Reports",
 			"Latest Transactions", "See All Transactions", "Sales Report", "Invoices Made")]
 		self.assertEqual(order, sorted(order))
 

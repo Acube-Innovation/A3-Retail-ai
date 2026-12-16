@@ -237,6 +237,18 @@ class TestSchemeDebitNotes(FrappeTestCase):
 		self.assertIn('if doc.meta.has_field("branch"):\n\t\tdoc.branch = employee.branch', body)
 		self.assertTrue(frappe.get_meta("Purchase Invoice").has_field("branch"))
 
+	def test_a_scheme_line_can_be_nil_rated(self):
+		"""Plenty of slab credits carry no GST, and the rate list used to drop
+		0% — leaving the counter to pick 18% on a nil-rated note."""
+		from a3_retail.api.supplier_returns import _gst_rates
+
+		rates = _gst_rates()
+		nil = [row for row in rates if not row["rate"]]
+		self.assertEqual(len(nil), 1, "0% must be offered, exactly once")
+		# and on a real template, or the item reads back at 18% later
+		self.assertTrue(nil[0]["template"])
+		self.assertEqual(len({row["rate"] for row in rates}), len(rates))
+
 
 class TestWhoInsuredIt(FrappeTestCase):
 	"""12 · The insurer belongs on the bill's own history."""

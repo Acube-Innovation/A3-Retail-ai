@@ -59,8 +59,18 @@
 						<span>↓ {{ _("To Collect") }}</span><b id="biz-collect" data-amount></b></a>
 					<a class="biz-card is-out" href="/retail/reports?report={{ 'Party Wise Outstanding'|urlencode }}">
 						<span>↑ {{ _("To Pay") }}</span><b id="biz-pay" data-amount></b></a>
-					<a class="biz-card is-bank" href="/retail/reports?report={{ 'Cash and Bank Report (All Payments)'|urlencode }}">
-						<span>{{ _("Total Cash + Bank Balance") }}</span><b id="biz-cash" data-amount></b></a>
+					<a class="biz-card is-stock" href="/retail/stock">
+						<span>{{ _("Stock Value") }}</span><b id="biz-stock" data-amount></b>
+						<em>{{ _("Value of items") }}</em></a>
+					<a class="biz-card is-week" href="/retail/sales">
+						<span>{{ _("This week's sale") }}</span><b id="biz-week" data-amount></b>
+						<em id="biz-week-since"></em></a>
+					<a class="biz-card is-bank" href="/retail/cashbank">
+						<span>{{ _("Cash &amp; Bank") }}</span><b id="biz-cash" data-amount></b>
+						<em>{{ _("Cash, bank &amp; balance") }}</em></a>
+					<a class="biz-card is-reports" href="/retail/reports">
+						<span>{{ _("Reports") }}</span><b>{{ _("Open") }}</b>
+						<em>{{ _("Sales, P&amp;L and ledger") }}</em></a>
 				</div>
 
 				<div class="biz-grid">
@@ -261,6 +271,10 @@ window.addEventListener("DOMContentLoaded", function () {
 		amount("biz-collect", data.to_collect);
 		amount("biz-pay", data.to_pay);
 		amount("biz-cash", data.cash_and_bank);
+		amount("biz-stock", data.stock_value);
+		amount("biz-week", data.week_sales.total);
+		document.getElementById("biz-week-since").textContent =
+			data.week_sales.bills + " invoices since " + shortDay(data.week_sales.from).slice(0, 6);
 		document.getElementById("biz-latest").innerHTML = data.latest.length
 			? data.latest.map((row) => `<tr><td>${escape(shortDay(row.date))}</td>
 				<td>${escape(row.type)}</td><td>${escape(row.number)}</td>

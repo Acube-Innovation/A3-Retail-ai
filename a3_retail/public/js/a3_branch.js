@@ -351,6 +351,47 @@ window.A3 = (function () {
 		host.insertBefore(button, out || null);
 	}
 
+	/* --------------------------------------------------- tables on a phone
+	 * Every listing in the app is a table, and a table of eight columns is
+	 * unreadable at 390px — the last columns simply run off the side. On a
+	 * phone the stylesheet turns each row into a card of "label: value"
+	 * lines, the way the shop's old app showed them, and the label it prints
+	 * is this: the column heading, copied onto each cell as `data-label`.
+	 *
+	 * Copied here, once, rather than written into the twelve scripts that
+	 * build these tables — they all use the house `.bill-table`, and a
+	 * heading typed twice is a heading that will disagree with itself. Rows
+	 * arrive long after load (every list is fetched), so new ones are picked
+	 * up by watching the page rather than by each caller remembering to ask.
+	 */
+	function labelTableCells(root) {
+		const scope = root && root.querySelectorAll ? root : document;
+		scope.querySelectorAll("table.bill-table").forEach((table) => {
+			const heads = [...table.querySelectorAll("thead th")]
+				.map((th) => (th.textContent || "").trim());
+			if (!heads.length) return;
+			table.querySelectorAll("tbody tr").forEach((row) => {
+				[...row.children].forEach((cell, index) => {
+					// A cell spanning the table is an empty state or a total,
+					// and belongs to no one column.
+					if (cell.hasAttribute("data-label") || cell.colSpan > 1) return;
+					if (heads[index]) cell.setAttribute("data-label", heads[index]);
+				});
+			});
+		});
+	}
+
+	function watchTables() {
+		labelTableCells(document);
+		let queued = false;
+		new MutationObserver(() => {
+			if (queued) return;
+			queued = true;
+			// One pass after the burst of rows, not one per row.
+			requestAnimationFrame(() => { queued = false; labelTableCells(document); });
+		}).observe(document.body, { childList: true, subtree: true });
+	}
+
 	document.addEventListener("DOMContentLoaded", () => {
 		mountBranchPicker();
 		mountSwitchUser();
@@ -358,6 +399,7 @@ window.A3 = (function () {
 		watchForDates();
 		watchNumbers();
 		mountNavShortcuts();
+		watchTables();
 	});
 
 	/* --------------------------------------------------------- nav shortcuts

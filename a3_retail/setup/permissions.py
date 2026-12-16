@@ -127,15 +127,19 @@ PERMISSION_MATRIX: dict[str, dict[str, str]] = {
 		"Accounts Manager": "R",
 		"Auditor": "R",
 	},
-	# A category typed into the New Item box that the catalogue has never
-	# carried. Narrower than Brand on purpose: a make is a fact about the thing
-	# in the rep's hand, but a category is how the whole chain's reporting is
-	# cut, so only the two roles that answer for that may add one. Every other
-	# role reads the list and picks from it — `create_item` says so in those
-	# words rather than refusing with a permission error.
+	# A category or a make typed into the New Item box that the catalogue has
+	# never carried. Whoever may add an item may add these: a counter holding
+	# Create on Item but not on Item Group could fill in the whole New Item
+	# form and then be refused at the save, with the carton still on the floor
+	# and nothing it could do about it. `_resolve_master` matches an existing
+	# one however it was typed, so this does not fill the tree with Printer,
+	# PRINTER and printer.
 	"Item Group": {
 		"A3 Retail Admin": "CRU",
 		"Branch Manager": "CR",
+		"Service Manager": "CR",
+		"Sales Executive": "CR",
+		"Store Keeper": "CR",
 	},
 	"Brand": {
 		"A3 Retail Admin": "CRUD",
@@ -146,9 +150,9 @@ PERMISSION_MATRIX: dict[str, dict[str, str]] = {
 		# an existing make however it was typed, so this does not open the door
 		# to Vivo, VIVO and vivo.
 		"Service Manager": "CR",
-		"Sales Executive": "R",
+		"Sales Executive": "CR",
 		"Reception Executive": "CR",
-		"Store Keeper": "R",
+		"Store Keeper": "CR",
 		"Technician": "R",
 	},
 	"Sales Person": {
