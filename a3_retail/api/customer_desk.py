@@ -75,10 +75,23 @@ def list_customers(query: str = "", page: int = 1, page_size: int = PAGE_SIZE,
 		as_dict=True,
 	)
 
+	# What each name on the list still owes, in one query for the page rather
+	# than one a row: the figure the counter is looking for when it opens the
+	# list at all, and the one the app the shop came from printed beside the
+	# name.
+	owed = {}
+	if rows:
+		owed = dict(frappe.db.sql(
+			"""select customer, sum(outstanding_amount) from `tabSales Invoice`
+			   where docstatus = 1 and customer in %(names)s
+			   group by customer""",
+			{"names": [row["name"] for row in rows]}))
+
 	for row in rows:
 		row["place"] = _place(row["name"])
 		row["initials"] = _initials(row["customer_name"])
 		row["active"] = not cint(row["disabled"])
+		row["outstanding"] = flt(owed.get(row["name"]))
 
 	return {
 		"rows": rows,

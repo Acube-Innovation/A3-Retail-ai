@@ -89,9 +89,20 @@ class TestCustomerDesk(FrappeTestCase):
 
 	def test_a_row_carries_what_the_card_shows(self):
 		row = desk.list_customers(query="Rahul")["rows"][0]
-		for key in ("customer_name", "mobile_no", "place", "initials", "active"):
+		for key in ("customer_name", "mobile_no", "place", "initials", "active",
+		            "outstanding"):
 			self.assertIn(key, row, key)
 		self.assertEqual(row["initials"], "RK")
+
+	def test_the_row_says_what_the_party_still_owes(self):
+		"""The figure beside the name on the list, and it has to be the same
+		one the ledger would give if the counter opened the account."""
+		for row in desk.list_customers(page_size=10)["rows"]:
+			owed = flt(frappe.db.sql(
+				"""select ifnull(sum(outstanding_amount), 0) from `tabSales Invoice`
+				   where docstatus = 1 and customer = %s""", row["name"])[0][0])
+			self.assertAlmostEqual(flt(row["outstanding"]), owed, places=2,
+			                       msg=row["name"])
 
 	def test_search_finds_by_number_as_well_as_name(self):
 		mobile = frappe.db.get_value("Customer", self.customer, "a3_mobile_no")

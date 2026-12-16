@@ -109,3 +109,48 @@ class TestTheListsReadOnAPhone(FrappeTestCase):
 		self.assertIn("thead { display: none; }", phone)
 		# the tables being keyed into are left as they are
 		self.assertIn(":not(.inv-items)", phone)
+
+	def test_the_stock_list_is_the_card_the_counter_knows(self):
+		"""Item and count, then sale price beside purchase price — the shape
+		of the app the shop used before this one. The desk columns a phone
+		has no room for are hidden rather than dropped from the table."""
+		js = _js("a3_stock.js")
+		for mark in ("c-name", "c-qty", "c-sell", "c-cost", "c-min",
+		             "Sale Price", "Purchase Price", "row.selling_rate"):
+			self.assertIn(mark, js, mark)
+		# the cost column is drawn only for whoever the server sends it to
+		self.assertIn("see_costs", js)
+
+		css = open(frappe.get_app_path(
+			"a3_retail", "public", "css", "a3_branch.css")).read()
+		phone = css[css.index("@media (max-width: 760px)"):]
+		phone = phone[:phone.index("\n@media")]
+		self.assertIn("td.c-min { display: none; }", phone)
+		self.assertIn("grid-template-columns: 1fr 1fr auto", phone)
+
+	def test_the_card_puts_the_money_and_the_standing_on_the_right(self):
+		"""Every listing reads like the app the shop came from: what the row
+		comes to top right, where it stands under it. Tagged off the heading
+		and off the pill in one place, so no screen has to be told which of
+		its columns is which."""
+		shared = _js(SHARED)
+		self.assertIn("function markCardCorner", shared)
+		self.assertIn("markCardCorner(row)", shared)
+		self.assertIn("c-amount", shared)
+		self.assertIn("c-status", shared)
+
+		css = open(frappe.get_app_path(
+			"a3_retail", "public", "css", "a3_branch.css")).read()
+		phone = css[css.index("@media (max-width: 760px)"):]
+		phone = phone[:phone.index("\n@media")]
+		self.assertIn("td.c-amount { grid-column: 2; grid-row: 1;", phone)
+		self.assertIn("td.c-status { grid-column: 2; grid-row: 2;", phone)
+
+	def test_the_party_list_shows_what_the_party_owes(self):
+		"""The one figure the myBillBook Parties screen puts beside a name."""
+		js = _js("a3_customers.js")
+		self.assertIn("cust-owed", js)
+		self.assertIn("row.outstanding", js)
+		css = open(frappe.get_app_path(
+			"a3_retail", "public", "css", "a3_branch.css")).read()
+		self.assertIn(".cust-owed", css)

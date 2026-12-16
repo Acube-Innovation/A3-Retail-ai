@@ -241,7 +241,16 @@ def live_stock(filters=None, page: int = 1, page_size: int = 25) -> dict:
 		       ifnull(b.reserved_qty_for_production, 0) as outgoing,
 		       ifnull((select r.warehouse_reorder_level from `tabItem Reorder` r
 		               where r.parent = i.name and r.warehouse = b.warehouse limit 1), 0)
-		           as reorder_level
+		           as reorder_level,
+		       -- The two prices the shop quotes, read the way the item card reads
+		       -- them: the latest row on each side of the price list.
+		       ifnull((select p.price_list_rate from `tabItem Price` p
+		               where p.item_code = i.name and p.selling = 1
+		               order by p.modified desc limit 1), 0) as selling_rate,
+		       ifnull((select p.price_list_rate from `tabItem Price` p
+		               where p.item_code = i.name and p.selling = 0
+		               order by p.modified desc limit 1), 0) as purchase_rate,
+		       i.stock_uom
 		from `tabBin` b
 		join `tabWarehouse` w on w.name = b.warehouse
 		join `tabItem` i on i.name = b.item_code
@@ -262,7 +271,12 @@ def live_stock(filters=None, page: int = 1, page_size: int = 25) -> dict:
 	)[0][0]
 
 	warranty = data.get("view") == "warranty"
+	# What a thing cost is a manager's figure, so it never leaves the server for
+	# a counter login — the same gate the View button and `item_card` use.
+	costs = _may_see_valuation()
 	for row in rows:
+		if not costs:
+			row["purchase_rate"] = None
 		row["status"] = "Warranty Return" if warranty else _status(row)
 		row["warranty_return"] = flt(row["actual_qty"]) if warranty else 0
 		row["branches"] = _branches_holding(row["item_code"], employee.branch)

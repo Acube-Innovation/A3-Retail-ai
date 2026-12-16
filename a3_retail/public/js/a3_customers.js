@@ -68,8 +68,12 @@ window.CUST = (function () {
 						<span class="cust-meta">${esc(row.mobile_no || row.email_id || "")}</span>
 						<span class="cust-meta">${esc(row.place || "")}</span>
 					</span>
-					<span class="pill ${row.active ? "pill-good" : "pill-bad"}">${
-						row.active ? "Active" : "Blocked"}</span>
+					<span class="cust-right">
+						<span class="cust-owed${row.outstanding ? " is-owed" : ""}">${
+							money(row.outstanding)}</span>
+						<span class="pill ${row.active ? "pill-good" : "pill-bad"}">${
+							row.active ? "Active" : "Blocked"}</span>
+					</span>
 				</button></li>`).join("")
 			: '<li class="cust-none">Nobody matches that search.</li>';
 
