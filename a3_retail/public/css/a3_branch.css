@@ -269,7 +269,96 @@ a:hover { text-decoration: underline; }
 .biz-sums { display: flex; justify-content: space-between; gap: 16px; padding-top: 12px; }
 .biz-sums span { display: block; font-size: 11.5px; color: var(--muted); }
 .biz-sums b { font-size: 18px; font-weight: 800; }
-@media (max-width: 900px) { .biz-cards, .biz-grid { grid-template-columns: 1fr; } }
+.biz-card em { display: block; margin-top: 3px; font-size: 11.5px; font-style: normal;
+	color: var(--muted); }
+.biz-card.is-stock { background: linear-gradient(100deg, #eef4fb, var(--card) 70%); }
+.biz-card.is-week { background: linear-gradient(100deg, #fdf3e8, var(--card) 70%); }
+.biz-card.is-week span { color: #a2600f; }
+.biz-card.is-reports { background: linear-gradient(100deg, #f3f0fb, var(--card) 70%); }
+.biz-card.is-reports b { font-size: 17px; color: var(--sky-dark); }
+
+@media (max-width: 900px) { .biz-grid { grid-template-columns: 1fr; } }
+/* The phone layout the shop already knows from myBillBook: the six cards two
+   to a row, and the transactions as rows rather than a table nobody can read
+   at 390px. The table keeps its markup — only how it is drawn changes. */
+@media (max-width: 760px) {
+	.biz-head { flex-wrap: wrap; row-gap: 4px; }
+	.biz-head h2 { font-size: 15px; }
+	.biz-cards { grid-template-columns: 1fr 1fr; gap: 10px; }
+	.biz-card { padding: 13px 14px; }
+	.biz-card span { font-size: 12px; margin-bottom: 3px; }
+	.biz-card b { font-size: 19px; }
+	.biz-table thead { display: none; }
+	.biz-table, .biz-table tbody, .biz-table tr, .biz-table td { display: block; width: 100%; }
+	.biz-table tr { padding: 10px 2px; border-bottom: 1px solid var(--line); }
+	.biz-table td { border: 0; padding: 1px 0; }
+	.biz-table td:nth-child(4) { font-weight: 700; font-size: 14px; }
+	.biz-table td:nth-child(2), .biz-table td:nth-child(3) { display: inline-block;
+		width: auto; font-size: 12px; color: var(--muted); }
+	.biz-table td:nth-child(3)::before { content: "\00a0\00b7\00a0"; }
+	.biz-table td:nth-child(1) { font-size: 11.5px; color: var(--faint); }
+	.biz-table .num { text-align: left; font-weight: 700; font-size: 15px; margin-top: 2px; }
+	.biz-table td[colspan] { text-align: center; }
+	/* Several of these tables are built by JS straight into a panel, with no
+	   `.bill-table-wrap` around them. At phone width the table is wider than
+	   the screen, so the whole page scrolled sideways and the last columns
+	   were unreachable. Give whatever holds the table the scroll instead. */
+	.content :has(> table.bill-table) { overflow-x: auto; }
+
+	/* Every listing in the app, as a phone can read it: one card a row, one
+	   "heading: value" line a cell. The heading comes from `data-label`,
+	   which `labelTableCells` in a3_branch.js copies off the `<thead>` — so
+	   this works on every `.bill-table` without touching the twelve scripts
+	   that build them. The editable line tables are left alone: they are a
+	   grid of inputs being keyed in, and they already scroll sideways.
+
+	   The `!important`s undo per-screen column rules — fixed widths, clipped
+	   cells, frozen first and last columns — which are all answers to "this
+	   table is too wide", and are meaningless once there are no columns. One
+	   place to undo them beats repeating the reflow on nine screens. */
+	.bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) { display: block; width: 100%; min-width: 0 !important; }
+	.bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) thead { display: none; }
+	.bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) tbody, .bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) tr, .bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td { display: block; width: auto; }
+	.bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) tr { padding: 10px 0; border-bottom: 1px solid var(--line); }
+	.bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td {
+		border: 0; padding: 2px 0; white-space: normal !important;
+		max-width: none !important; position: static !important;
+		box-shadow: none !important; text-align: left;
+		display: flex; align-items: baseline; justify-content: space-between; gap: 14px; }
+	.bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td[data-label]::before {
+		content: attr(data-label); flex: 0 0 auto; font-size: 11.5px; font-weight: 600;
+		color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+	/* The value side takes the rest of the line, right-aligned against the
+	   heading. Without this a long one — a customer's complaint — is squeezed
+	   into a column a word wide. */
+	.bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td > * { min-width: 0; text-align: right; }
+	.bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td > .stack, .bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td > span, .bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td > div { flex: 1 1 auto; }
+	/* A status pill is a badge, not a field: it keeps its own width. */
+	.bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td > .pill, .bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td > .chip, .bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td > .btn,
+	.bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td > button, .bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td > a { flex: 0 0 auto; }
+	.bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td.cell-clip, .bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td .cell-clip {
+		max-width: none !important; overflow: visible; text-overflow: clip; }
+	/* The first column is the row's name, so it reads as a heading rather
+	   than as a field with a label beside it. */
+	.bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td:first-child {
+		font-weight: 700; font-size: 14.5px; padding-bottom: 4px; }
+	.bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td:first-child::before { display: none; }
+	.bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td:first-child, .bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td:first-child > * { text-align: left; }
+	.bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td[colspan] { display: block; text-align: center; }
+	/* A column this row has nothing in is a blank line with a heading on it. */
+	.bill-table:not(.inv-items):not(.pe-lines):not(.ret-lines) td:empty { display: none; }
+
+	/* The title and the screen's buttons were landing on top of each other:
+	   a long screen name cannot shrink, so it ran under them. A line each. */
+	.topbar { flex-wrap: wrap; row-gap: 8px; }
+	.topbar-branch { flex: 1 1 100%; min-width: 0; }
+	/* Scoped through `.topbar` to outrank the `white-space: nowrap` further
+	   down the file, which is what let a long screen name run under the
+	   buttons instead of wrapping. */
+	.topbar .topbar-branch h1, .topbar .topbar-title h1 {
+		font-size: 16px; white-space: normal; overflow-wrap: anywhere; }
+	.topbar-right { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-end; }
+}
 .panels { display: grid; grid-template-columns: 1.15fr .85fr; gap: 16px; }
 .panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
 	box-shadow: var(--shadow-card); overflow: hidden; }
@@ -306,6 +395,10 @@ a:hover { text-decoration: underline; }
 	.side-nav { flex-direction: row; gap: 4px; }
 	.side-foot { display: none; }
 	.panels { grid-template-columns: 1fr; }
+	/* A grid column is as wide as its widest child unless it is told
+	   otherwise, so one table too wide for the screen stretched the whole
+	   app past the viewport and every screen scrolled sideways. */
+	.main { min-width: 0; }
 	.content { padding: 18px 16px 50px; }
 	.topbar { padding: 12px 16px; }
 	.who { display: none; }

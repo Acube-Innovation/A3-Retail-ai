@@ -66,8 +66,17 @@ def bootstrap() -> dict:
 def _gst_rates() -> list[dict]:
 	from a3_retail.utils import tax
 
-	return [{"rate": row["rate"], "template": row["name"]}
-	        for row in tax.templates() if row["rate"]]
+	# One entry per rate, nil included. The site carries three templates that
+	# all charge nothing — Exempted, Nil-Rated, Non-GST — and they read as the
+	# same "0%" in a dropdown, so only one is offered; a scheme credit that
+	# carries no GST belongs on Nil-Rated. Leaving the item with no template at
+	# all is not the same thing: `tax.item_rate` reads one back as the shop's
+	# usual 18%.
+	out: dict[float, dict] = {}
+	for row in tax.templates():
+		if row["rate"] not in out or row["name"].lower().startswith("nil"):
+			out[row["rate"]] = {"rate": row["rate"], "template": row["name"]}
+	return sorted(out.values(), key=lambda r: r["rate"])
 
 
 @frappe.whitelist()

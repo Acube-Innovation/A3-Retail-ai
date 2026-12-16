@@ -81,3 +81,31 @@ class TestEveryButtonReachesItsWork(FrappeTestCase):
 		found = set(DISPATCH.findall(source)) | set(HANDLER.findall(source))
 		self.assertGreater(len(found), 15, "the dispatch patterns no longer match the screens")
 		self.assertIn("openImport", found, "Import Items is dispatched from a button")
+
+
+class TestTheListsReadOnAPhone(FrappeTestCase):
+	"""Every listing is a `.bill-table`, and on a phone it is drawn as cards
+	of "heading: value" lines. Two halves that have to stay together: the
+	script copies the column heading onto each cell, the stylesheet prints
+	it. Either one alone leaves the counter with unlabelled rows or with a
+	table running off the side of the screen."""
+
+	def test_the_headings_are_copied_onto_the_cells(self):
+		shared = _js(SHARED)
+		self.assertIn("function labelTableCells", shared)
+		self.assertIn('table.bill-table', shared)
+		self.assertIn("data-label", shared)
+		# and keeps doing it for rows that arrive with the data, not just the
+		# ones the page was rendered with
+		self.assertIn("MutationObserver", shared)
+		self.assertIn("watchTables()", shared)
+
+	def test_the_stylesheet_draws_them(self):
+		css = open(frappe.get_app_path(
+			"a3_retail", "public", "css", "a3_branch.css")).read()
+		phone = css[css.index("@media (max-width: 760px)"):]
+		phone = phone[:phone.index("\n@media")]
+		self.assertIn("content: attr(data-label)", phone)
+		self.assertIn("thead { display: none; }", phone)
+		# the tables being keyed into are left as they are
+		self.assertIn(":not(.inv-items)", phone)

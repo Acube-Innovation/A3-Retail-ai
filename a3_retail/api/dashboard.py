@@ -436,7 +436,7 @@ def may_see_business_overview() -> bool:
 
 
 @frappe.whitelist()
-def business_overview(period: str = "Daily") -> dict:
+def business_overview(period: str = "Daily", branch: str | None = None) -> dict:
 	"""What the owner read first every morning in myBillBook, from ERPNext's books.
 
 	Three figures — what customers owe, what suppliers are owed, and the money
@@ -448,23 +448,31 @@ def business_overview(period: str = "Daily") -> dict:
 	from a3_retail.api.staff import _me
 	from a3_retail.utils import book_reports
 
-	_me()
+	employee = _me()
 	if not may_see_business_overview():
 		frappe.throw(_("This overview is for head office."), frappe.PermissionError)
 
+	# One branch at a time, the one picked in the topbar — a figure added up
+	# across all seven answers nobody's question at a counter, and the owner
+	# switches branches to compare them. Every part of the screen reads the
+	# same branch, so the cards and the list below cannot disagree.
+	branch = branch or employee.branch
+	require_branch_access(branch)
+
 	today = nowdate()
-	day = frappe._dict(from_date=today, to_date=today)
+	day = frappe._dict(from_date=today, to_date=today, branch=branch)
 
 	owed = {card["label"]: card["value"]
 	        for card in book_reports.party_outstanding(frappe._dict(day))[4]}
 	cash = frappe.db.sql("""
 		select ifnull(sum(gl.debit - gl.credit), 0)
 		from `tabGL Entry` gl join `tabAccount` a on a.name = gl.account
-		where gl.is_cancelled = 0 and a.account_type in ('Bank', 'Cash')""")[0][0]
+		where gl.is_cancelled = 0 and a.account_type in ('Bank', 'Cash')
+		  and gl.branch = %s""", branch)[0][0]
 
 	# The last five entries of the daybook, newest first. A week is looked
 	# back over so a quiet Sunday still shows Saturday's bills.
-	week = frappe._dict(from_date=add_days(today, -7), to_date=today)
+	week = frappe._dict(from_date=add_days(today, -7), to_date=today, branch=branch)
 	book = [row for row in book_reports.daybook(frappe._dict(week))[1] if row.get("txn_no")]
 	latest = [{"date": str(row["posting_date"]), "type": row["txn_type"], "number": row["txn_no"],
 	           "party": row["party_name"] or "", "amount": flt(row["total"])}
@@ -474,14 +482,47 @@ def business_overview(period: str = "Daily") -> dict:
 		"to_collect": flt(owed.get(_("To Collect"))),
 		"to_pay": flt(owed.get(_("To Pay"))),
 		"cash_and_bank": flt(cash),
+		"branch": branch,
+		"stock_value": _stock_value(branch),
+		"week_sales": _week_sales(branch),
 		"latest": latest,
-		"sales": sales_series(period),
+		"sales": sales_series(period, branch),
 		"as_of": str(now_datetime()),
 	}
 
 
-def sales_series(period: str = "Daily") -> dict:
-	"""Sales for the chart: the last seven days, or the last eight weeks."""
+def _stock_value(branch: str) -> float:
+	"""What is on this branch's shelves, at what it cost — the same figure the
+	Stock screen's own card shows, which is why it reads off `tabBin` too."""
+	return flt(frappe.db.sql("""
+		select ifnull(sum(b.stock_value), 0) from `tabBin` b
+		join `tabWarehouse` w on w.name = b.warehouse
+		where w.custom_branch = %s""", branch)[0][0])
+
+
+def _week_sales(branch: str) -> dict:
+	"""This week's selling, Monday to today.
+
+	Monday because that is the week the shop reads on its phone — the chart
+	below still runs on whole Sunday weeks, which is a different question.
+	"""
+	today = getdate(nowdate())
+	monday = add_days(today, -today.weekday())
+	row = frappe.db.sql("""
+		select ifnull(sum(base_grand_total), 0) as total, count(*) as bills
+		from `tabSales Invoice`
+		where docstatus = 1 and is_return = 0 and branch = %s
+		  and posting_date between %s and %s""",
+		(branch, monday, today), as_dict=True)[0]
+	return {"total": flt(row.total), "bills": cint(row.bills), "from": str(monday)}
+
+
+def sales_series(period: str = "Daily", branch: str | None = None) -> dict:
+	"""Sales for the chart: the last seven days, or the last eight weeks.
+
+	Branch-scoped like the rest of the overview; no branch means the whole
+	company, which is what the counter cross-check and the tests ask for.
+	"""
 	today = getdate(nowdate())
 	weekly = period == "Weekly"
 	if weekly:
@@ -492,11 +533,13 @@ def sales_series(period: str = "Daily") -> dict:
 	else:
 		spans = [(add_days(today, -back), add_days(today, -back)) for back in range(6, -1, -1)]
 
-	rows = frappe.db.sql("""
+	rows = frappe.db.sql(f"""
 		select posting_date, sum(base_grand_total) as total, count(*) as bills
 		from `tabSales Invoice`
-		where docstatus = 1 and is_return = 0 and posting_date between %s and %s
-		group by posting_date""", (spans[0][0], spans[-1][1]), as_dict=True)
+		where docstatus = 1 and is_return = 0 and posting_date between %(from)s and %(to)s
+		  {"and branch = %(branch)s" if branch else ""}
+		group by posting_date""",
+		{"from": spans[0][0], "to": spans[-1][1], "branch": branch}, as_dict=True)
 	points = []
 	for start, end in spans:
 		inside = [row for row in rows if getdate(start) <= getdate(row.posting_date) <= getdate(end)]
